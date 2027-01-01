@@ -105,8 +105,9 @@ function createFaceTexture(skinHex, style = "normal") {
       ctx.stroke();
     });
 
-    // 口
-    if (style === "spiky" || style === "bun") {
+    // 表情・口
+    const isBright = style === "spiky" || style === "bun" || style === "bright";
+    if (isBright) {
       // 元気な笑顔の口
       ctx.fillStyle = "#d97a72";
       ctx.beginPath();
@@ -300,7 +301,8 @@ export function createChibiCharacter(appearance, id = "char") {
   headGroup.position.set(0, 0.72, 0);
   torso.add(headGroup);
 
-  const faceTex = createFaceTexture(appearance.skinColor, appearance.hairStyle);
+  const faceStyle = appearance.eyeStyle || appearance.hairStyle;
+  const faceTex = createFaceTexture(appearance.skinColor, faceStyle);
   const headMesh = new THREE.Mesh(
     new THREE.SphereGeometry(0.31, 24, 20),
     new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.74, metalness: 0.0 })
@@ -359,12 +361,34 @@ export function createChibiCharacter(appearance, id = "char") {
       side.castShadow = true;
       hairGroup.add(side);
     });
-    if (appearance.hairpinColor) {
-      const pin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.024, 0.025), clayMat(appearance.hairpinColor, 0.6));
-      pin.position.set(0.24, 0.13, 0.23);
-      pin.rotation.z = -0.35;
-      hairGroup.add(pin);
-    }
+  } else if (appearance.hairStyle === "long") {
+    // さらさらロングヘア
+    [-0.26, 0.26].forEach((sx) => {
+      const side = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 12), hairMat);
+      side.scale.set(0.72, 2.25, 1.1);
+      side.position.set(sx, -0.22, -0.02);
+      side.castShadow = true;
+      hairGroup.add(side);
+    });
+    const backLong = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.22), hairMat);
+    backLong.position.set(0, -0.26, -0.22);
+    backLong.castShadow = true;
+    hairGroup.add(backLong);
+  } else if (appearance.hairStyle === "twin") {
+    // かわいいツインテール
+    [-0.36, 0.36].forEach((tx) => {
+      const tail = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 12), hairMat);
+      tail.scale.set(0.82, 2.1, 0.9);
+      tail.position.set(tx, -0.12, -0.06);
+      tail.rotation.z = tx < 0 ? 0.22 : -0.22;
+      tail.castShadow = true;
+      hairGroup.add(tail);
+
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.018, 8, 14), tieMat);
+      band.position.set(tx * 0.86, 0.14, -0.04);
+      band.rotation.y = Math.PI / 2;
+      hairGroup.add(band);
+    });
   } else if (appearance.hairStyle === "bun") {
     // 頭上のお団子
     const bun = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 12), hairMat);
@@ -390,6 +414,17 @@ export function createChibiCharacter(appearance, id = "char") {
       tuft.rotation.z = rz;
       hairGroup.add(tuft);
     });
+  }
+
+  // ヘアピン（どの髪型でも付けられる！）
+  if (appearance.hairpinColor) {
+    const pin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.095, 0.026, 0.028),
+      clayMat(appearance.hairpinColor, 0.55)
+    );
+    pin.position.set(0.24, 0.15, 0.24);
+    pin.rotation.z = -0.35;
+    hairGroup.add(pin);
   }
 
   // ---- メガネ（みお・やまもと先生）----

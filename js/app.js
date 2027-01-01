@@ -4,7 +4,7 @@ import { buildClassroomDiorama } from "./classroom.js";
 import { buildSchoolyardDiorama } from "./schoolyard.js";
 import { buildLibraryDiorama } from "./library.js";
 import { createChibiCharacter } from "./characters3d.js";
-import { NPC_PROFILES, PLAYER_APPEARANCE, TIME_SETTINGS } from "../data/characters.js";
+import { CUSTOMIZE_OPTIONS, NPC_PROFILES, PLAYER_APPEARANCE, TIME_SETTINGS } from "../data/characters.js";
 import { GRADE_LABELS, LESSONS, SUBJECT_LABELS } from "../data/lessons.js";
 import { BULLETIN_BOARDS } from "../data/boards.js";
 import { BOOK_SHELVES, getAllBooks } from "../data/books.js";
@@ -308,6 +308,7 @@ function loadSaveData() {
         diary: parsed.diary || [],
         boardNotes: parsed.boardNotes || [],
         readBooks: parsed.readBooks || [],
+        playerAppearance: parsed.playerAppearance ? { ...PLAYER_APPEARANCE, ...parsed.playerAppearance } : { ...PLAYER_APPEARANCE },
         stars: parsed.stars || 2
       };
     }
@@ -317,6 +318,7 @@ function loadSaveData() {
     diary: [],
     boardNotes: [],
     readBooks: [],
+    playerAppearance: { ...PLAYER_APPEARANCE },
     stars: 2
   };
 }
@@ -397,6 +399,7 @@ scene.add(schoolyard.root);
 for (let i = 2; i < (saveData.stars || 2); i++) {
   classroom.addBlackboardStar();
 }
+classroom.setPlayerName(saveData.playerAppearance.name || "ハル");
 
 // 共通のクリック移動マーカー
 const sharedMarkerGeo = new THREE.RingGeometry(0.16, 0.26, 24);
@@ -460,10 +463,28 @@ labelLayer.appendChild(libSofaLabelEl);
 // ============================================================
 // 主人公＆NPCキャラクター配置
 // ============================================================
-const player = createChibiCharacter(PLAYER_APPEARANCE, "player");
+let playerAppearance = { ...PLAYER_APPEARANCE, ...(saveData.playerAppearance || {}) };
+let player = createChibiCharacter(playerAppearance, "player");
 player.root.position.set(-2.3, 0.04, -0.25);
 player.root.rotation.y = Math.PI * 0.2;
 scene.add(player.root);
+
+function applyPlayerAppearance(newAppearance) {
+  playerAppearance = { ...PLAYER_APPEARANCE, ...newAppearance };
+  const prevPos = player.root.position.clone();
+  const prevRotY = player.root.rotation.y;
+  scene.remove(player.root);
+
+  player = createChibiCharacter(playerAppearance, "player");
+  player.root.position.copy(prevPos);
+  player.root.rotation.y = prevRotY;
+  player.triggerHop();
+  scene.add(player.root);
+
+  classroom.setPlayerName(playerAppearance.name || "ハル");
+  saveData.playerAppearance = { ...playerAppearance };
+  writeSaveData(saveData);
+}
 
 const npcs = [];
 const npcHitMeshes = [];
@@ -551,6 +572,7 @@ const lessonModalEl = document.getElementById("lesson-modal");
 const diaryModalEl = document.getElementById("diary-modal");
 const boardModalEl = document.getElementById("board-modal");
 const bookModalEl = document.getElementById("book-modal");
+const customizeModalEl = document.getElementById("customize-modal");
 const helpModalEl = document.getElementById("help-modal");
 const toastEl = document.getElementById("toast");
 
@@ -1220,6 +1242,280 @@ document.getElementById("btn-book-close").addEventListener("click", () => {
 });
 
 // ============================================================
+// プレイヤーキャラ きせかえモーダル（リアルタイム3Dプレビュー付き）
+// ============================================================
+const previewStageEl = document.getElementById("customize-preview-stage");
+const customNameInputEl = document.getElementById("custom-name-input");
+const customHairStylesEl = document.getElementById("custom-hair-styles");
+const customHairColorsEl = document.getElementById("custom-hair-colors");
+const customEyeStylesEl = document.getElementById("custom-eye-styles");
+const customUniformsEl = document.getElementById("custom-uniforms");
+const customTieColorsEl = document.getElementById("custom-tie-colors");
+const btnStylePants = document.getElementById("btn-style-pants");
+const btnStyleSkirt = document.getElementById("btn-style-skirt");
+const btnAccGlasses = document.getElementById("btn-acc-glasses");
+const btnAccHeadphones = document.getElementById("btn-acc-headphones");
+const btnAccHairpin = document.getElementById("btn-acc-hairpin");
+
+let draftAppearance = { ...playerAppearance };
+let previewScene = null;
+let previewCamera = null;
+let previewRenderer = null;
+let previewChar = null;
+let previewYaw = 0.25;
+let previewDragging = false;
+let previewDragStartX = 0;
+
+function ensurePreviewRenderer() {
+  if (previewRenderer) return;
+  previewScene = new THREE.Scene();
+  previewCamera = new THREE.PerspectiveCamera(34, 250 / 290, 0.2, 20);
+  previewCamera.position.set(0, 1.05, 3.15);
+  previewCamera.lookAt(0, 0.72, 0);
+
+  previewRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  previewRenderer.setSize(250, 290);
+  previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  previewRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+  previewRenderer.toneMappingExposure = 1.06;
+  previewStageEl.innerHTML = "";
+  previewStageEl.appendChild(previewRenderer.domElement);
+
+  previewScene.add(new THREE.AmbientLight(0xfff6e8, 1.1));
+  previewScene.add(new THREE.HemisphereLight(0xfffaf2, 0xd8b48c, 0.55));
+  const keyLight = new THREE.DirectionalLight(0xfff0d4, 1.35);
+  keyLight.position.set(2.5, 4.5, 3.5);
+  previewScene.add(keyLight);
+
+  // 足元の可愛い木製丸台座
+  const pedestal = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.6, 0.1, 24),
+    new THREE.MeshStandardMaterial({ color: 0xd9ad7c, roughness: 0.78 })
+  );
+  pedestal.position.y = -0.04;
+  previewScene.add(pedestal);
+
+  previewStageEl.addEventListener("pointerdown", (e) => {
+    previewDragging = true;
+    previewDragStartX = e.clientX;
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!previewDragging) return;
+    previewYaw += (e.clientX - previewDragStartX) * 0.015;
+    previewDragStartX = e.clientX;
+  });
+  window.addEventListener("pointerup", () => {
+    previewDragging = false;
+  });
+}
+
+function rebuildPreviewChar(hop = true) {
+  ensurePreviewRenderer();
+  if (previewChar) {
+    previewScene.remove(previewChar.root);
+  }
+  previewChar = createChibiCharacter(draftAppearance, "preview");
+  previewChar.root.position.set(0, 0.02, 0);
+  previewChar.root.rotation.y = previewYaw;
+  if (hop) previewChar.triggerHop();
+  previewScene.add(previewChar.root);
+}
+
+function renderCustomizeControls() {
+  customNameInputEl.value = draftAppearance.name || "ハル";
+
+  // 髪型
+  customHairStylesEl.innerHTML = "";
+  CUSTOMIZE_OPTIONS.hairStyles.forEach((opt) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `custom-chip${draftAppearance.hairStyle === opt.id ? " active" : ""}`;
+    btn.textContent = opt.label;
+    btn.addEventListener("click", () => {
+      sound.playTap();
+      draftAppearance.hairStyle = opt.id;
+      renderCustomizeControls();
+      rebuildPreviewChar(true);
+    });
+    customHairStylesEl.appendChild(btn);
+  });
+
+  // 髪の色
+  customHairColorsEl.innerHTML = "";
+  CUSTOMIZE_OPTIONS.hairColors.forEach((opt) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `color-swatch${draftAppearance.hairColor === opt.hex ? " active" : ""}`;
+    btn.style.backgroundColor = `#${opt.hex.toString(16).padStart(6, "0")}`;
+    btn.title = opt.label;
+    btn.setAttribute("aria-label", opt.label);
+    btn.addEventListener("click", () => {
+      sound.playTap();
+      draftAppearance.hairColor = opt.hex;
+      renderCustomizeControls();
+      rebuildPreviewChar(true);
+    });
+    customHairColorsEl.appendChild(btn);
+  });
+
+  // 表情
+  customEyeStylesEl.innerHTML = "";
+  CUSTOMIZE_OPTIONS.eyeStyles.forEach((opt) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `custom-chip${(draftAppearance.eyeStyle || "bright") === opt.id ? " active" : ""}`;
+    btn.textContent = opt.label;
+    btn.addEventListener("click", () => {
+      sound.playTap();
+      draftAppearance.eyeStyle = opt.id;
+      renderCustomizeControls();
+      rebuildPreviewChar(true);
+    });
+    customEyeStylesEl.appendChild(btn);
+  });
+
+  // ズボン / スカート
+  btnStylePants.classList.toggle("active", !draftAppearance.skirt);
+  btnStyleSkirt.classList.toggle("active", Boolean(draftAppearance.skirt));
+
+  // 制服上着カラー
+  customUniformsEl.innerHTML = "";
+  CUSTOMIZE_OPTIONS.uniforms.forEach((opt) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `custom-chip${draftAppearance.topColor === opt.topColor ? " active" : ""}`;
+    btn.textContent = opt.label;
+    btn.addEventListener("click", () => {
+      sound.playTap();
+      draftAppearance.topColor = opt.topColor;
+      draftAppearance.shirtColor = opt.shirtColor;
+      draftAppearance.bottomColor = opt.bottomColor;
+      renderCustomizeControls();
+      rebuildPreviewChar(true);
+    });
+    customUniformsEl.appendChild(btn);
+  });
+
+  // ネクタイ・リボンの色
+  customTieColorsEl.innerHTML = "";
+  CUSTOMIZE_OPTIONS.tieColors.forEach((opt) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `color-swatch${draftAppearance.tieColor === opt.hex ? " active" : ""}`;
+    btn.style.backgroundColor = `#${opt.hex.toString(16).padStart(6, "0")}`;
+    btn.title = opt.label;
+    btn.setAttribute("aria-label", opt.label);
+    btn.addEventListener("click", () => {
+      sound.playTap();
+      draftAppearance.tieColor = opt.hex;
+      renderCustomizeControls();
+      rebuildPreviewChar(true);
+    });
+    customTieColorsEl.appendChild(btn);
+  });
+
+  // アクセサリー
+  btnAccGlasses.classList.toggle("active", Boolean(draftAppearance.glasses));
+  btnAccHeadphones.classList.toggle("active", Boolean(draftAppearance.headphones));
+  btnAccHairpin.classList.toggle("active", Boolean(draftAppearance.hairpinColor));
+}
+
+function openCustomizeModal() {
+  closeDialogue();
+  sound.playTalk();
+  draftAppearance = { ...playerAppearance };
+  previewYaw = 0.25;
+  customizeModalEl.classList.remove("hidden");
+  renderCustomizeControls();
+  rebuildPreviewChar(false);
+}
+
+function closeCustomizeModal() {
+  customizeModalEl.classList.add("hidden");
+}
+
+btnStylePants.addEventListener("click", () => {
+  sound.playTap();
+  draftAppearance.skirt = false;
+  renderCustomizeControls();
+  rebuildPreviewChar(true);
+});
+
+btnStyleSkirt.addEventListener("click", () => {
+  sound.playTap();
+  draftAppearance.skirt = true;
+  renderCustomizeControls();
+  rebuildPreviewChar(true);
+});
+
+btnAccGlasses.addEventListener("click", () => {
+  sound.playTap();
+  draftAppearance.glasses = !draftAppearance.glasses;
+  renderCustomizeControls();
+  rebuildPreviewChar(true);
+});
+
+btnAccHeadphones.addEventListener("click", () => {
+  sound.playTap();
+  draftAppearance.headphones = !draftAppearance.headphones;
+  renderCustomizeControls();
+  rebuildPreviewChar(true);
+});
+
+btnAccHairpin.addEventListener("click", () => {
+  sound.playTap();
+  draftAppearance.hairpinColor = draftAppearance.hairpinColor ? null : 0xf6d365;
+  renderCustomizeControls();
+  rebuildPreviewChar(true);
+});
+
+customNameInputEl.addEventListener("input", () => {
+  draftAppearance.name = customNameInputEl.value;
+});
+
+document.getElementById("btn-custom-random").addEventListener("click", () => {
+  sound.playTalk();
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const uni = pick(CUSTOMIZE_OPTIONS.uniforms);
+  draftAppearance = {
+    ...draftAppearance,
+    hairStyle: pick(CUSTOMIZE_OPTIONS.hairStyles).id,
+    hairColor: pick(CUSTOMIZE_OPTIONS.hairColors).hex,
+    eyeStyle: pick(CUSTOMIZE_OPTIONS.eyeStyles).id,
+    skirt: Math.random() < 0.5,
+    topColor: uni.topColor,
+    shirtColor: uni.shirtColor,
+    bottomColor: uni.bottomColor,
+    tieColor: pick(CUSTOMIZE_OPTIONS.tieColors).hex,
+    glasses: Math.random() < 0.35,
+    headphones: Math.random() < 0.35,
+    hairpinColor: Math.random() < 0.35 ? 0xf6d365 : null
+  };
+  renderCustomizeControls();
+  rebuildPreviewChar(true);
+});
+
+document.getElementById("btn-custom-reset").addEventListener("click", () => {
+  sound.playTap();
+  draftAppearance = { ...PLAYER_APPEARANCE };
+  renderCustomizeControls();
+  rebuildPreviewChar(true);
+});
+
+document.getElementById("btn-customize").addEventListener("click", openCustomizeModal);
+document.getElementById("btn-customize-close").addEventListener("click", closeCustomizeModal);
+document.getElementById("btn-customize-cancel").addEventListener("click", closeCustomizeModal);
+
+document.getElementById("btn-customize-save").addEventListener("click", () => {
+  draftAppearance.name = (customNameInputEl.value || "").trim() || "ハル";
+  applyPlayerAppearance(draftAppearance);
+  closeCustomizeModal();
+  sound.playCorrect();
+  showToast(`👕 ${draftAppearance.name} の新しいコーデにきせかえたよ！`);
+  awardStamp({ id: "customize_player", icon: "👕", label: "お気に入りのコーデにきせかえ" });
+});
+
+// ============================================================
 // クリック／タップ操作
 // ============================================================
 const raycaster = new THREE.Raycaster();
@@ -1248,7 +1544,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   const first = hits.find((h) => {
     if (!inHallwayNow) return true;
     const t = h.object.userData && h.object.userData.interactType;
-    if (t === "board" || t === "eraser" || t === "myDesk") return false;
+    if (t === "board" || t === "eraser" || t === "myDesk" || t === "mirrorCustomize") return false;
     if (h.object.name === "blackboard_interactive") return false;
     return true;
   });
@@ -1464,6 +1760,11 @@ renderer.domElement.addEventListener("pointerup", (e) => {
     return;
   }
 
+  if (ud.interactType === "mirrorCustomize") {
+    openCustomizeModal();
+    return;
+  }
+
   if (ud.interactType === "hallSign") {
     sound.playTalk();
     showToast(`${ud.title}：${ud.message}`);
@@ -1593,6 +1894,8 @@ function executeNearbyAction(action) {
     handleToggleDoor(action.door.id);
   } else if (action.type === "board") {
     openBoardModal(action.id);
+  } else if (action.type === "mirrorCustomize") {
+    openCustomizeModal();
   } else if (action.type === "hallSign") {
     sound.playTalk();
     showToast(`${action.data.title}：${action.data.message}`);
@@ -1948,6 +2251,7 @@ function isAnyModalOpen() {
     !diaryModalEl.classList.contains("hidden") ||
     !boardModalEl.classList.contains("hidden") ||
     !bookModalEl.classList.contains("hidden") ||
+    !customizeModalEl.classList.contains("hidden") ||
     !helpModalEl.classList.contains("hidden")
   );
 }
@@ -1957,6 +2261,7 @@ function closeAllModals() {
   diaryModalEl.classList.add("hidden");
   boardModalEl.classList.add("hidden");
   bookModalEl.classList.add("hidden");
+  customizeModalEl.classList.add("hidden");
   helpModalEl.classList.add("hidden");
 }
 
@@ -2128,8 +2433,11 @@ function detectNearbyAction() {
   }
 
   for (const prop of activeEnv().interactiveProps) {
-    // 廊下側からは教室内の掲示板・黒板消し・机に壁越しで反応しないようにする
-    if (playerInHallway && (prop.type === "board" || prop.type === "eraser" || prop.type === "myDesk")) {
+    // 廊下側からは教室内の掲示板・黒板消し・机・鏡に壁越しで反応しないようにする
+    if (
+      playerInHallway &&
+      (prop.type === "board" || prop.type === "eraser" || prop.type === "myDesk" || prop.type === "mirrorCustomize")
+    ) {
       continue;
     }
     const d = Math.hypot(
@@ -2149,6 +2457,8 @@ function detectNearbyAction() {
         };
       } else if (prop.type === "board") {
         best = { type: "board", id: prop.id, icon: "📌", label: prop.label };
+      } else if (prop.type === "mirrorCustomize") {
+        best = { type: "mirrorCustomize", icon: "🪞", label: prop.label };
       } else if (prop.type === "eraser") {
         const clean = classroom.getBlackboardCleanLevel() >= 3;
         best = {
@@ -2364,6 +2674,16 @@ function animate() {
   controls.update();
   renderer.render(scene, camera);
   updateLabels();
+
+  // きせかえモーダル表示中のみ3Dプレビューを更新＆描画
+  if (!customizeModalEl.classList.contains("hidden") && previewRenderer && previewChar) {
+    if (!previewDragging) {
+      previewYaw += dt * 0.45;
+    }
+    previewChar.root.rotation.y = previewYaw;
+    previewChar.update(dt, elapsed, false, false);
+    previewRenderer.render(previewScene, previewCamera);
+  }
 }
 
 function lerpAngle(current, target, t) {

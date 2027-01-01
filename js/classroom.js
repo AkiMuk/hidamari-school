@@ -98,9 +98,9 @@ function createWainscotTexture() {
   return tex;
 }
 
-// 黒板テクスチャ（授業の星＆黒板消しで段階的に消せる！）
+// 黒板テクスチャ（授業の星＆黒板消し＆プレイヤー名連動！）
 // cleanLevel: 0 = 板書いっぱい, 1 = 左半分消去, 2 = 中央も消去, 3 = ピカピカ
-function createBlackboardTexture(starCount = 2, cleanLevel = 0) {
+function createBlackboardTexture(starCount = 2, cleanLevel = 0, playerName = "ハル") {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 420;
@@ -153,7 +153,7 @@ function createBlackboardTexture(starCount = 2, cleanLevel = 0) {
     ctx.fillText("せいほう高校 ひだまり校舎", 318, 85);
     ctx.fillStyle = "rgba(245, 250, 246, 0.84)";
     ctx.font = "24px sans-serif";
-    ctx.fillText("きょうの日直：ハル ＆ あかり", 350, 232);
+    ctx.fillText(`きょうの日直：${playerName} ＆ あかり`, 340, 232);
 
     ctx.fillStyle = "#ffe382";
     ctx.font = "34px sans-serif";
@@ -952,7 +952,8 @@ export function buildClassroomDiorama() {
   // ---- 7. 黒板・黒板消しギミック・時計・教卓（左壁）----
   let starCount = 2;
   let cleanLevel = 0;
-  const bbTex = createBlackboardTexture(starCount, cleanLevel);
+  let currentPlayerName = "ハル";
+  const bbTex = createBlackboardTexture(starCount, cleanLevel, currentPlayerName);
   const bbMat = new THREE.MeshStandardMaterial({ map: bbTex, roughness: 0.88, metalness: 0.0 });
   const blackboard = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.48, 3.65), bbMat);
   blackboard.position.set(-roomW / 2 + 0.08, 1.82, -0.15);
@@ -1204,6 +1205,22 @@ export function buildClassroomDiorama() {
   mirrorGlass.position.set(roomW / 2 - 0.045, 1.95, 1.48);
   root.add(mirrorGlass);
 
+  // 鏡クリックできせかえモーダルを開ける！
+  const mirrorHit = new THREE.Mesh(
+    new THREE.BoxGeometry(0.45, 1.2, 0.95),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  mirrorHit.position.set(roomW / 2 - 0.22, 1.95, 1.52);
+  mirrorHit.userData = { interactType: "mirrorCustomize" };
+  root.add(mirrorHit);
+  clickableObjects.push(mirrorHit);
+  interactiveProps.push({
+    type: "mirrorCustomize",
+    id: "classroom_mirror",
+    label: "鏡を見てきせかえる",
+    position: new THREE.Vector3(roomW / 2 - 0.85, 0, 1.52)
+  });
+
   const binWhite = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.34), mat(0xf3f0e8, 0.75));
   binWhite.position.set(roomW / 2 - 0.34, 0.28, 2.05);
   binWhite.castShadow = true;
@@ -1277,10 +1294,15 @@ export function buildClassroomDiorama() {
   }
 
   function refreshBlackboard() {
-    const newTex = createBlackboardTexture(starCount, cleanLevel);
+    const newTex = createBlackboardTexture(starCount, cleanLevel, currentPlayerName);
     bbMat.map.dispose();
     bbMat.map = newTex;
     bbMat.needsUpdate = true;
+  }
+
+  function setPlayerName(name) {
+    currentPlayerName = (name && name.trim()) || "ハル";
+    refreshBlackboard();
   }
 
   function addBlackboardStar() {
@@ -1375,6 +1397,7 @@ export function buildClassroomDiorama() {
     toggleDoor,
     updateDoors,
     addBlackboardStar,
+    setPlayerName,
     triggerBlackboardErase,
     updateEraser,
     getBlackboardCleanLevel,

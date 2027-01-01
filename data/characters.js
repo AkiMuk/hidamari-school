@@ -321,11 +321,13 @@ export const NPC_PROFILES = [
   }
 ];
 
-// プレイヤーキャラクター（1人目の元気なブレザー男子）
+// プレイヤーキャラクターの初期見た目
 export const PLAYER_APPEARANCE = {
+  name: "ハル",
   height: 0.99,
   hairColor: 0xa97449,
   hairStyle: "spiky",
+  eyeStyle: "bright",
   skinColor: 0xffe2ca,
   topColor: 0x314a75,
   shirtColor: 0xf2e4c9,
@@ -335,5 +337,49 @@ export const PLAYER_APPEARANCE = {
   shoeColor: 0x5d88be,
   glasses: false,
   headphones: false,
+  hairpinColor: null,
   holdingBook: null
+};
+
+// きせかえカスタマイズ選択肢
+export const CUSTOMIZE_OPTIONS = {
+  hairStyles: [
+    { id: "spiky", label: "ツンツン" },
+    { id: "cool", label: "ショート" },
+    { id: "bob", label: "ボブ" },
+    { id: "long", label: "ロング" },
+    { id: "bun", label: "おだんご" },
+    { id: "twin", label: "ツイン" }
+  ],
+  hairColors: [
+    { hex: 0xa97449, label: "ライトブラウン" },
+    { hex: 0x593f32, label: "こげちゃ" },
+    { hex: 0x2f3440, label: "くろかみ" },
+    { hex: 0x3f4c63, label: "ネイビー" },
+    { hex: 0xdab384, label: "ミルクティー" },
+    { hex: 0xe39aa9, label: "さくらピンク" },
+    { hex: 0x6ea684, label: "ミントグリーン" },
+    { hex: 0x6c96c7, label: "そらブルー" }
+  ],
+  eyeStyles: [
+    { id: "bright", label: "😊 ぱっちり笑顔" },
+    { id: "gentle", label: "🙂 ほほえみ" },
+    { id: "cool", label: "😎 クール" }
+  ],
+  uniforms: [
+    { id: "navy", label: "紺ブレザー", topColor: 0x314a75, shirtColor: 0xf2e4c9, bottomColor: 0x9fa3a8 },
+    { id: "green", label: "深緑ブレザー", topColor: 0x2f634f, shirtColor: 0xfffaf2, bottomColor: 0x8a8f96 },
+    { id: "gray", label: "グレーブレザー", topColor: 0x6f747a, shirtColor: 0xf7f8fa, bottomColor: 0x3d434d },
+    { id: "beige", label: "ベージュニット", topColor: 0xd9b890, shirtColor: 0xfff8ee, bottomColor: 0xb7997f },
+    { id: "cream", label: "クリームカーデ", topColor: 0xefe2c6, shirtColor: 0xffffff, bottomColor: 0x7c8ca3 },
+    { id: "wine", label: "エンジブレザー", topColor: 0x8c3f4a, shirtColor: 0xfff8ee, bottomColor: 0x6f747c }
+  ],
+  tieColors: [
+    { hex: 0xb9443e, label: "あか" },
+    { hex: 0x5e9cd3, label: "みずいろ" },
+    { hex: 0xe7a3b0, label: "ピンク" },
+    { hex: 0xe5b953, label: "きいろ" },
+    { hex: 0x5a9e7c, label: "みどり" },
+    { hex: 0x3d5178, label: "こんいろ" }
+  ]
 };

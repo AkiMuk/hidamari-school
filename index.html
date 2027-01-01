@@ -56,6 +56,7 @@
     </div>
 
     <div class="hud-actions">
+      <button id="btn-customize" class="pill-btn">👕 きせかえ</button>
       <button id="btn-lesson-quick" class="pill-btn primary">📖 じゅぎょう</button>
       <button id="btn-diary" class="pill-btn">📔 おもいで帳 <span id="stamp-count" class="count-chip">0</span></button>
       <button id="btn-sound" class="icon-btn" title="おとのオン・オフ">🔊</button>
@@ -118,6 +119,7 @@
             <button class="select-chip active" data-grade="elem_low">🌱 小学1〜3年</button>
             <button class="select-chip" data-grade="elem_high">🌿 小学4〜6年</button>
             <button class="select-chip" data-grade="junior">🌳 中学生</button>
+            <button class="select-chip" data-grade="high">🎓 高校生</button>
           </div>
         </div>
 
@@ -298,6 +300,86 @@
     </div>
   </div>
 
+  <!-- プレイヤーキャラ きせかえモーダル -->
+  <div id="customize-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="customize-modal-title">
+    <div class="modal-card customize-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="customize-modal-title">👕 プレイヤー きせかえ</h2>
+          <p class="modal-sub">髪型・制服・メガネや名前を自由にカスタマイズできます（自動保存されます）。</p>
+        </div>
+        <button id="btn-customize-close" class="close-x" aria-label="とじる">✕</button>
+      </div>
+
+      <div class="customize-layout">
+        <!-- 左：リアルタイム3Dプレビュー -->
+        <div class="customize-preview-col">
+          <div id="customize-preview-stage" class="customize-preview-stage" title="ドラッグでキャラを回転できます"></div>
+          <div class="preview-caption">🔄 ドラッグでぐるっと見られるよ</div>
+          <div class="preview-quick-btns">
+            <button id="btn-custom-random" class="pill-btn subtle" type="button">🎲 おまかせ</button>
+            <button id="btn-custom-reset" class="pill-btn subtle" type="button">↺ しょきに戻す</button>
+          </div>
+        </div>
+
+        <!-- 右：カスタマイズ項目 -->
+        <div class="customize-controls-col">
+          <div class="custom-group">
+            <label class="custom-label" for="custom-name-input">なまえ（黒板の日直にも反映されます）</label>
+            <input id="custom-name-input" class="custom-name-input" type="text" maxlength="10" placeholder="ハル" />
+          </div>
+
+          <div class="custom-group">
+            <span class="custom-label">かみがた</span>
+            <div id="custom-hair-styles" class="custom-chip-grid"></div>
+          </div>
+
+          <div class="custom-group">
+            <span class="custom-label">かみの色</span>
+            <div id="custom-hair-colors" class="swatch-row"></div>
+          </div>
+
+          <div class="custom-group">
+            <span class="custom-label">ひょうじょう</span>
+            <div id="custom-eye-styles" class="custom-chip-row"></div>
+          </div>
+
+          <div class="custom-group">
+            <span class="custom-label">せいふくスタイル</span>
+            <div class="custom-chip-row">
+              <button type="button" class="custom-chip" id="btn-style-pants">👖 ズボン＆ネクタイ</button>
+              <button type="button" class="custom-chip" id="btn-style-skirt">👗 スカート＆リボン</button>
+            </div>
+          </div>
+
+          <div class="custom-group">
+            <span class="custom-label">うわぎカラー</span>
+            <div id="custom-uniforms" class="custom-chip-grid"></div>
+          </div>
+
+          <div class="custom-group">
+            <span class="custom-label">ネクタイ・リボンの色</span>
+            <div id="custom-tie-colors" class="swatch-row"></div>
+          </div>
+
+          <div class="custom-group">
+            <span class="custom-label">アクセサリー</span>
+            <div class="custom-chip-row">
+              <button type="button" class="custom-chip" id="btn-acc-glasses">👓 丸メガネ</button>
+              <button type="button" class="custom-chip" id="btn-acc-headphones">🎧 ヘッドホン</button>
+              <button type="button" class="custom-chip" id="btn-acc-hairpin">🎀 ヘアピン</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btn-customize-cancel" class="pill-btn subtle" type="button">キャンセル</button>
+        <button id="btn-customize-save" class="pill-btn primary large" type="button">これでけってい ✨</button>
+      </div>
+    </div>
+  </div>
+
   <!-- あそびかたモーダル -->
   <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
     <div class="modal-card help-card">
@@ -313,7 +395,7 @@
         <li><strong>自分の席にすわる：</strong>青いスクールバッグが掛かった「じぶんの席」をクリック（または近くで <code>Space</code>）すると椅子にすわれます。</li>
         <li><strong>黒板消しをする：</strong>黒板のチョーク受けにある黒板消しをクリック（または近くで <code>Space</code>）すると、黒板をシュッシュッと消せます。</li>
         <li><strong>扉の開閉＆掲示板：</strong>奥の引き戸をクリックして開け閉めでき、壁のコルク掲示板から行事やみんなのメモが見られます。</li>
-        <li><strong>会話＆授業：</strong>歩き回っている先生や友達をクリックしておしゃべり！やまもと先生や黒板から小1〜中学生の授業が受けられます。</li>
+        <li><strong>会話＆授業：</strong>歩き回っている先生や友達をクリックしておしゃべり！やまもと先生や黒板から小1〜高校生の授業が受けられます。</li>
       </ul>
       <div class="modal-footer">
         <button id="btn-help-ok" class="pill-btn primary">教室へもどる</button>
