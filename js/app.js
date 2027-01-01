@@ -1,0 +1,1881 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { buildClassroomDiorama } from "./classroom.js";
+import { buildSchoolyardDiorama } from "./schoolyard.js";
+import { createChibiCharacter } from "./characters3d.js";
+import { NPC_PROFILES, PLAYER_APPEARANCE, TIME_SETTINGS } from "../data/characters.js";
+import { GRADE_LABELS, LESSONS, SUBJECT_LABELS } from "../data/lessons.js";
+import { BULLETIN_BOARDS } from "../data/boards.js";
+
+// ============================================================
+// 効果音（Web Audio API・外部音声ファイル不要）
+// ============================================================
+class GentleSound {
+  constructor() {
+    this.enabled = true;
+    this.ctx = null;
+  }
+
+  ensureCtx() {
+    if (!this.enabled) return null;
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) this.ctx = new AudioCtx();
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  tone(freq, duration = 0.14, type = "sine", volume = 0.08, delay = 0) {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  playTap() {
+    this.tone(523.25, 0.09, "triangle", 0.06);
+  }
+
+  playTalk() {
+    this.tone(587.33, 0.1, "sine", 0.065, 0);
+    this.tone(659.25, 0.12, "sine", 0.06, 0.06);
+  }
+
+  playChair() {
+    this.tone(240, 0.09, "triangle", 0.07, 0);
+    this.tone(310, 0.07, "triangle", 0.05, 0.06);
+  }
+
+  playKick() {
+    this.tone(160, 0.12, "triangle", 0.12, 0);
+    this.tone(110, 0.1, "sine", 0.08, 0.04);
+  }
+
+  playWater() {
+    [660, 780, 880, 740, 920].forEach((f, i) => {
+      this.tone(f, 0.09, "sine", 0.045, i * 0.07);
+    });
+  }
+
+  playEraserSwipe() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    [0, 0.18, 0.36].forEach((offset, idx) => {
+      const now = ctx.currentTime + offset;
+      const dur = 0.15;
+      const bufSize = Math.floor(ctx.sampleRate * dur);
+      const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * 0.32;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(idx % 2 === 0 ? 1100 : 900, now);
+      filter.Q.value = 1.6;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.09, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + dur + 0.02);
+    });
+  }
+
+  playDoorSlide(opening) {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.28;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * 0.35;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(opening ? 340 : 280, now);
+    filter.frequency.linearRampToValueAtTime(opening ? 520 : 210, now + dur);
+    filter.Q.value = 2.2;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + dur + 0.02);
+
+    this.tone(opening ? 220 : 175, 0.08, "triangle", 0.07, 0.22);
+  }
+
+  playCorrect() {
+    this.tone(523.25, 0.14, "triangle", 0.08, 0);
+    this.tone(659.25, 0.14, "triangle", 0.08, 0.09);
+    this.tone(783.99, 0.22, "triangle", 0.09, 0.18);
+  }
+
+  playGentleHint() {
+    this.tone(440, 0.15, "sine", 0.06, 0);
+    this.tone(493.88, 0.18, "sine", 0.055, 0.09);
+  }
+
+  playStamp() {
+    this.tone(523.25, 0.12, "sine", 0.07, 0);
+    this.tone(659.25, 0.12, "sine", 0.07, 0.08);
+    this.tone(783.99, 0.14, "sine", 0.07, 0.16);
+    this.tone(1046.5, 0.28, "sine", 0.08, 0.24);
+  }
+}
+
+const sound = new GentleSound();
+
+// ============================================================
+// セーブデータ（おもいで帳）
+// ============================================================
+const STORAGE_KEY = "hidamari_school_save_v1";
+
+function loadSaveData() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        stamps: parsed.stamps || [{ id: "welcome", icon: "🌸", label: "ひだまり学園へようこそ" }],
+        diary: parsed.diary || [],
+        boardNotes: parsed.boardNotes || [],
+        stars: parsed.stars || 2
+      };
+    }
+  } catch (_) {}
+  return {
+    stamps: [{ id: "welcome", icon: "🌸", label: "ひだまり学園へようこそ" }],
+    diary: [],
+    boardNotes: [],
+    stars: 2
+  };
+}
+
+function writeSaveData(data) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch (_) {}
+}
+
+const saveData = loadSaveData();
+
+// ============================================================
+// 3Dシーン初期化
+// ============================================================
+const container = document.getElementById("canvas-container");
+const labelLayer = document.getElementById("label-layer");
+const areaFadeEl = document.getElementById("area-fade");
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(TIME_SETTINGS.morning.bgHex);
+
+const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 140);
+camera.position.set(0.6, 8.6, 11.8);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.target.set(0, 1.0, -0.5);
+controls.minDistance = 5.5;
+controls.maxDistance = 30;
+controls.maxPolarAngle = Math.PI / 2.15;
+controls.minPolarAngle = 0.25;
+
+// 照明
+const ambientLight = new THREE.AmbientLight(0xfff4e4, 0.92);
+scene.add(ambientLight);
+
+const hemiLight = new THREE.HemisphereLight(0xfff9ee, 0xd4a97c, 0.45);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xffe9c2, 1.55);
+sunLight.position.set(-10, 14, -7);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.near = 2;
+sunLight.shadow.camera.far = 48;
+sunLight.shadow.camera.left = -14;
+sunLight.shadow.camera.right = 14;
+sunLight.shadow.camera.top = 14;
+sunLight.shadow.camera.bottom = -14;
+sunLight.shadow.bias = -0.0005;
+scene.add(sunLight);
+
+// 2つのジオラマエリア（教室・桜の校庭）を構築
+const classroom = buildClassroomDiorama();
+scene.add(classroom.root);
+
+const schoolyard = buildSchoolyardDiorama();
+schoolyard.root.visible = false;
+scene.add(schoolyard.root);
+
+for (let i = 2; i < (saveData.stars || 2); i++) {
+  classroom.addBlackboardStar();
+}
+
+// 共通のクリック移動マーカー
+const sharedMarkerGeo = new THREE.RingGeometry(0.16, 0.26, 24);
+sharedMarkerGeo.rotateX(-Math.PI / 2);
+const sharedMarkerMat = new THREE.MeshBasicMaterial({
+  color: 0x6fb293,
+  transparent: true,
+  opacity: 0,
+  side: THREE.DoubleSide
+});
+const sharedWalkMarker = new THREE.Mesh(sharedMarkerGeo, sharedMarkerMat);
+sharedWalkMarker.position.y = 0.055;
+scene.add(sharedWalkMarker);
+
+// 場所ごとのさりげない目印ラベル
+const mySeatLabelEl = document.createElement("div");
+mySeatLabelEl.className = "char-label";
+mySeatLabelEl.innerHTML = `<span>🎒 じぶんの席</span>`;
+labelLayer.appendChild(mySeatLabelEl);
+
+const entranceLabelEl = document.createElement("div");
+entranceLabelEl.className = "char-label interactive";
+entranceLabelEl.innerHTML = `<span>🏫 昇降口（1くみへ）</span>`;
+labelLayer.appendChild(entranceLabelEl);
+
+const gymLabelEl = document.createElement("div");
+gymLabelEl.className = "char-label";
+gymLabelEl.innerHTML = `<span>🏀 たいいくかん</span>`;
+labelLayer.appendChild(gymLabelEl);
+
+// ============================================================
+// 主人公＆NPCキャラクター配置
+// ============================================================
+const player = createChibiCharacter(PLAYER_APPEARANCE, "player");
+player.root.position.set(-2.3, 0.04, -0.25);
+player.root.rotation.y = Math.PI * 0.2;
+scene.add(player.root);
+
+const npcs = [];
+const npcHitMeshes = [];
+
+NPC_PROFILES.forEach((profile, index) => {
+  const char3d = createChibiCharacter(profile.appearance, profile.id);
+  char3d.root.position.set(profile.position.x, 0.04, profile.position.z);
+  char3d.root.rotation.y = profile.rotationY;
+  scene.add(char3d.root);
+
+  const labelEl = document.createElement("div");
+  labelEl.className = "char-label interactive";
+  labelEl.innerHTML = `<span>${profile.name}</span><span class="label-badge">${profile.badge}</span>`;
+  labelLayer.appendChild(labelEl);
+
+  const npcEntry = {
+    profile,
+    char3d,
+    labelEl,
+    dialogueIndex: 0,
+    targetRotY: profile.rotationY,
+    walkPath: [],
+    waitTimer: 1.5 + index * 1.4,
+    walkSpeed: 1.25 + (index % 2) * 0.2,
+    isMoving: false
+  };
+  npcs.push(npcEntry);
+
+  const hitMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.45, 0.45, 1.65, 10),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  hitMesh.position.y = 0.85;
+  hitMesh.userData = { interactType: "npc", npc: npcEntry };
+  char3d.root.add(hitMesh);
+  npcHitMeshes.push(hitMesh);
+});
+
+// ============================================================
+// 状態管理 & エリア切り替え
+// ============================================================
+let currentArea = "classroom"; // "classroom" | "schoolyard"
+let isTransitioning = false;
+let currentTime = "morning";
+let walkPath = [];
+let pendingAction = null;
+let activeDialogueNpc = null;
+let nearbyAction = null;
+let wasInHallway = false;
+let isSitting = false;
+let activeSeatInfo = null;
+let goalsScored = 0;
+const keysPressed = new Set();
+
+function activeEnv() {
+  return currentArea === "classroom" ? classroom : schoolyard;
+}
+
+function getClickableTargets() {
+  return [...activeEnv().clickableObjects, ...npcHitMeshes];
+}
+
+// UI要素
+const badgeTitleEl = document.querySelector(".badge-title");
+const timeSubtitleEl = document.getElementById("time-subtitle");
+const gentleTipEl = document.getElementById("gentle-tip");
+const bottomLeftHudEl = document.querySelector(".bottom-left-hud");
+const controlsHintEl = document.querySelector(".controls-hint");
+const stampCountEl = document.getElementById("stamp-count");
+const nearbyPromptEl = document.getElementById("nearby-prompt");
+const interactIconEl = document.getElementById("interact-icon");
+const interactLabelEl = document.getElementById("interact-label");
+
+const dialogueBoxEl = document.getElementById("dialogue-box");
+const dialogueAvatarEl = document.getElementById("dialogue-avatar");
+const dialogueNameEl = document.getElementById("dialogue-name");
+const dialogueRoleEl = document.getElementById("dialogue-role");
+const dialogueTextEl = document.getElementById("dialogue-text");
+const dialogueChoicesEl = document.getElementById("dialogue-choices");
+
+const lessonModalEl = document.getElementById("lesson-modal");
+const diaryModalEl = document.getElementById("diary-modal");
+const boardModalEl = document.getElementById("board-modal");
+const helpModalEl = document.getElementById("help-modal");
+const toastEl = document.getElementById("toast");
+
+let toastTimer = null;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.add("hidden"), 3200);
+}
+
+function awardStamp(stamp) {
+  if (!stamp) return;
+  const exists = saveData.stamps.some((s) => s.id === stamp.id);
+  if (!exists) {
+    saveData.stamps.push(stamp);
+    writeSaveData(saveData);
+    updateStampBadge();
+    sound.playStamp();
+    showToast(`${stamp.icon} スタンプ獲得：「${stamp.label}」`);
+  }
+}
+
+function updateStampBadge() {
+  stampCountEl.textContent = String(saveData.stamps.length);
+}
+updateStampBadge();
+
+// 教室 ⇔ 桜の校庭・体育館 のフェード切り替え
+function switchArea(targetArea, customSpawn = null) {
+  if (isTransitioning || targetArea === currentArea) return;
+  isTransitioning = true;
+  closeDialogue();
+  closeAllModals();
+  walkPath = [];
+  pendingAction = null;
+  isSitting = false;
+  activeSeatInfo = null;
+  sound.playDoorSlide(true);
+
+  areaFadeEl.classList.add("visible");
+
+  setTimeout(() => {
+    currentArea = targetArea;
+    classroom.root.visible = targetArea === "classroom";
+    schoolyard.root.visible = targetArea === "schoolyard";
+
+    if (targetArea === "schoolyard") {
+      // 1枚目のイメージ画像風の美しい箱庭アングル
+      camera.position.set(-2.5, 13.8, 17.2);
+      controls.target.set(0.1, 1.0, 0.3);
+      controls.minDistance = 8.0;
+      controls.maxDistance = 30.0;
+
+      const sp = customSpawn || { x: -0.3, z: -0.15 };
+      player.root.position.set(sp.x, 0.04, sp.z);
+      player.root.rotation.y = 0;
+
+      // NPCを校庭ポジションへ移動
+      npcs.forEach((npc, idx) => {
+        const yp = npc.profile.yardPosition || { x: -2 + idx * 2, z: 2.2 };
+        npc.char3d.root.position.set(yp.x, 0.04, yp.z);
+        npc.walkPath = [];
+        npc.waitTimer = 1.8 + idx * 1.2;
+      });
+
+      badgeTitleEl.textContent = "桜の校庭・たいいくかん";
+      gentleTipEl.textContent = "桜が満開の校庭だよ！サッカーボールを蹴ったり、花だんに水をあげたりしてみよう。";
+      controlsHintEl.innerHTML = `
+        <span>⚽ ボール：シュート</span>
+        <span>🌷 花だん：水やり</span>
+        <span>🪑 ベンチ：すわる</span>
+        <span>🏫 昇降口：教室へもどる</span>
+      `;
+      awardStamp({ id: "visit_schoolyard", icon: "🌸", label: "桜の校庭・体育館に出た" });
+    } else {
+      camera.position.set(0.6, 8.6, 11.8);
+      controls.target.set(0, 1.0, -0.5);
+      controls.minDistance = 5.5;
+      controls.maxDistance = 21.0;
+
+      const sp = customSpawn || { x: -2.3, z: -0.25 };
+      player.root.position.set(sp.x, 0.04, sp.z);
+      player.root.rotation.y = sp.z < classroom.hallwayThresholdZ ? Math.PI * 0.5 : Math.PI * 0.2;
+      wasInHallway = sp.z < classroom.hallwayThresholdZ;
+
+      npcs.forEach((npc, idx) => {
+        const cp = npc.profile.position;
+        npc.char3d.root.position.set(cp.x, 0.04, cp.z);
+        npc.walkPath = [];
+        npc.waitTimer = 1.5 + idx * 1.3;
+      });
+
+      badgeTitleEl.textContent = wasInHallway ? "ひだまり学園 ろうか" : "ひだまり学園 1くみ";
+      gentleTipEl.textContent = TIME_SETTINGS[currentTime].tip;
+      controlsHintEl.innerHTML = `
+        <span>🖱️ ゆかクリック / WASD：あるく</span>
+        <span>🪑 じぶんの席：すわる</span>
+        <span>🧽 黒板消し：黒板をけす</span>
+        <span>🚪 とびら：開けしめ</span>
+      `;
+    }
+
+    document.querySelectorAll(".area-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.area === targetArea);
+    });
+
+    controls.update();
+
+    setTimeout(() => {
+      areaFadeEl.classList.remove("visible");
+      isTransitioning = false;
+    }, 120);
+  }, 280);
+}
+
+document.querySelectorAll(".area-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    sound.playTap();
+    switchArea(btn.dataset.area);
+  });
+});
+
+// ============================================================
+// 時間帯の切り替え（教室・校庭どちらにも反映）
+// ============================================================
+function setTimeOfDay(timeKey) {
+  const cfg = TIME_SETTINGS[timeKey];
+  if (!cfg) return;
+  currentTime = timeKey;
+
+  scene.background = new THREE.Color(cfg.bgHex);
+  ambientLight.color.setHex(cfg.ambientColor);
+  ambientLight.intensity = cfg.ambientIntensity;
+  sunLight.color.setHex(cfg.sunColor);
+  sunLight.intensity = cfg.sunIntensity;
+  sunLight.position.set(...cfg.sunPos);
+
+  classroom.updateClockForTime(timeKey);
+  schoolyard.updateClockForTime(timeKey);
+  timeSubtitleEl.textContent = cfg.label;
+  if (currentArea === "classroom") {
+    gentleTipEl.textContent = cfg.tip;
+  }
+
+  document.querySelectorAll(".time-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.time === timeKey);
+  });
+
+  if (timeKey === "sunset") {
+    awardStamp({ id: "sunset_view", icon: "🌇", label: "夕焼けの学校を見た" });
+  }
+}
+
+document.querySelectorAll(".time-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    sound.playTap();
+    setTimeOfDay(btn.dataset.time);
+  });
+});
+
+// ============================================================
+// 当たり判定 & 経路探索（BFS：教室・校庭どちらも対応）
+// ============================================================
+const PLAYER_RADIUS = 0.22;
+
+function canStandAt(x, z, options = {}) {
+  const { ignoreNpc = null, ignorePlayer = false, includeNpcBlock = true } = options;
+  const env = activeEnv();
+  const b = env.bounds;
+  if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return false;
+  const r = PLAYER_RADIUS;
+  const colliders = env.getActiveColliders();
+  for (const col of colliders) {
+    if (x + r > col.minX && x - r < col.maxX && z + r > col.minZ && z - r < col.maxZ) {
+      return false;
+    }
+  }
+  if (includeNpcBlock) {
+    for (const npc of npcs) {
+      if (npc === ignoreNpc) continue;
+      const dx = x - npc.char3d.root.position.x;
+      const dz = z - npc.char3d.root.position.z;
+      if (Math.hypot(dx, dz) < 0.48) return false;
+    }
+  }
+  if (!ignorePlayer && !isSitting) {
+    const dx = x - player.root.position.x;
+    const dz = z - player.root.position.z;
+    if (Math.hypot(dx, dz) < 0.48) return false;
+  }
+  return true;
+}
+
+function hasLineOfSight(ax, az, bx, bz, options = {}) {
+  const dist = Math.hypot(bx - ax, bz - az);
+  const steps = Math.max(2, Math.ceil(dist / 0.16));
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    if (!canStandAt(ax + (bx - ax) * t, az + (bz - az) * t, options)) return false;
+  }
+  return true;
+}
+
+function computeWalkPath(startX, startZ, goalX, goalZ, options = {}) {
+  const env = activeEnv();
+  const clampedGoalX = THREE.MathUtils.clamp(goalX, env.bounds.minX, env.bounds.maxX);
+  const clampedGoalZ = THREE.MathUtils.clamp(goalZ, env.bounds.minZ, env.bounds.maxZ);
+
+  if (canStandAt(clampedGoalX, clampedGoalZ, options) && hasLineOfSight(startX, startZ, clampedGoalX, clampedGoalZ, options)) {
+    return [new THREE.Vector3(clampedGoalX, 0.04, clampedGoalZ)];
+  }
+
+  const step = currentArea === "classroom" ? 0.22 : 0.34;
+  const minX = env.bounds.minX;
+  const minZ = env.bounds.minZ;
+  const cols = Math.floor((env.bounds.maxX - minX) / step) + 1;
+  const rows = Math.floor((env.bounds.maxZ - minZ) / step) + 1;
+
+  const toCol = (x) => THREE.MathUtils.clamp(Math.round((x - minX) / step), 0, cols - 1);
+  const toRow = (z) => THREE.MathUtils.clamp(Math.round((z - minZ) / step), 0, rows - 1);
+  const toX = (c) => minX + c * step;
+  const toZ = (r) => minZ + r * step;
+
+  const walkable = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    const wz = toZ(r);
+    for (let c = 0; c < cols; c++) {
+      walkable[r * cols + c] = canStandAt(toX(c), wz, options) ? 1 : 0;
+    }
+  }
+
+  const sc = toCol(startX);
+  const sr = toRow(startZ);
+  let gc = toCol(clampedGoalX);
+  let gr = toRow(clampedGoalZ);
+  walkable[sr * cols + sc] = 1;
+
+  if (!walkable[gr * cols + gc]) {
+    let bestDist = Infinity;
+    let found = false;
+    for (let radius = 1; radius <= 5 && !found; radius++) {
+      for (let dr = -radius; dr <= radius; dr++) {
+        for (let dc = -radius; dc <= radius; dc++) {
+          const nr = gr + dr;
+          const nc = gc + dc;
+          if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+          if (!walkable[nr * cols + nc]) continue;
+          const d = Math.hypot(toX(nc) - clampedGoalX, toZ(nr) - clampedGoalZ);
+          if (d < bestDist) {
+            bestDist = d;
+            gc = nc;
+            gr = nr;
+            found = true;
+          }
+        }
+      }
+    }
+    if (!found) return null;
+  }
+
+  const total = cols * rows;
+  const visited = new Uint8Array(total);
+  const parent = new Int32Array(total).fill(-1);
+  const startIdx = sr * cols + sc;
+  const goalIdx = gr * cols + gc;
+
+  const queue = [startIdx];
+  visited[startIdx] = 1;
+
+  const dirs = [
+    [1, 0], [-1, 0], [0, 1], [0, -1],
+    [1, 1], [1, -1], [-1, 1], [-1, -1]
+  ];
+
+  let head = 0;
+  let reached = false;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    if (cur === goalIdx) {
+      reached = true;
+      break;
+    }
+    const cr = Math.floor(cur / cols);
+    const cc = cur % cols;
+
+    for (const [dc, dr] of dirs) {
+      const nc = cc + dc;
+      const nr = cr + dr;
+      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+      const nIdx = nr * cols + nc;
+      if (visited[nIdx] || !walkable[nIdx]) continue;
+      if (dc !== 0 && dr !== 0) {
+        if (!walkable[cr * cols + nc] || !walkable[nr * cols + cc]) continue;
+      }
+      visited[nIdx] = 1;
+      parent[nIdx] = cur;
+      queue.push(nIdx);
+    }
+  }
+
+  if (!reached) return null;
+
+  const rawPoints = [];
+  let cur = goalIdx;
+  while (cur !== -1 && cur !== startIdx) {
+    const r = Math.floor(cur / cols);
+    const c = cur % cols;
+    rawPoints.push(new THREE.Vector3(toX(c), 0.04, toZ(r)));
+    cur = parent[cur];
+  }
+  rawPoints.reverse();
+
+  if (rawPoints.length === 0) return [];
+  if (canStandAt(clampedGoalX, clampedGoalZ, options)) {
+    rawPoints[rawPoints.length - 1].set(clampedGoalX, 0.04, clampedGoalZ);
+  }
+
+  const smooth = [];
+  let anchorX = startX;
+  let anchorZ = startZ;
+  let i = 0;
+  while (i < rawPoints.length) {
+    let farthest = i;
+    for (let j = rawPoints.length - 1; j > i; j--) {
+      if (hasLineOfSight(anchorX, anchorZ, rawPoints[j].x, rawPoints[j].z, options)) {
+        farthest = j;
+        break;
+      }
+    }
+    smooth.push(rawPoints[farthest]);
+    anchorX = rawPoints[farthest].x;
+    anchorZ = rawPoints[farthest].z;
+    i = farthest + 1;
+  }
+
+  return smooth;
+}
+
+// ============================================================
+// 着席・起立（教室の自分の席 ＆ 校庭の桜のベンチ）
+// ============================================================
+function sitAt(seatInfo, message, stamp) {
+  if (!seatInfo) return;
+  closeDialogue();
+  walkPath = [];
+  pendingAction = null;
+  isSitting = true;
+  activeSeatInfo = seatInfo;
+  player.root.position.copy(seatInfo.seatPos);
+  player.root.rotation.y = seatInfo.seatRotY;
+  sound.playChair();
+  showToast(message);
+  if (stamp) awardStamp(stamp);
+}
+
+function standUpFromSeat() {
+  if (!isSitting || !activeSeatInfo) return;
+  isSitting = false;
+  player.root.position.copy(activeSeatInfo.approachPos);
+  activeSeatInfo = null;
+  sound.playChair();
+}
+
+// ============================================================
+// 教室＆校庭の各種ギミックアクション
+// ============================================================
+function performBlackboardErase() {
+  if (isSitting) standUpFromSeat();
+  const res = classroom.triggerBlackboardErase();
+  if (res.state === "rewritten") {
+    sound.playTap();
+    showToast("✏️ 黒板にまたチョークで書いたよ！");
+  } else if (res.state === "sparkling") {
+    sound.playEraserSwipe();
+    showToast("✨ 黒板がピカピカになったよ！（もう一度クリックで書き直せるよ）");
+    awardStamp({ id: "clean_blackboard", icon: "🧽", label: "黒板をピカピカにした" });
+  } else {
+    sound.playEraserSwipe();
+    showToast(`🧽 シュッシュッ！黒板をけしたよ（あと ${3 - res.cleanLevel} 回でピカピカ！）`);
+  }
+}
+
+function handleToggleDoor(doorId) {
+  const door = classroom.toggleDoor(doorId);
+  if (!door) return;
+  sound.playDoorSlide(door.isOpen);
+
+  if (!door.isOpen) {
+    const nudgeIfOnDoor = (pos) => {
+      if (
+        pos.x > door.collider.minX - 0.15 &&
+        pos.x < door.collider.maxX + 0.15 &&
+        Math.abs(pos.z - door.z) < 0.42
+      ) {
+        pos.z = pos.z >= door.z ? door.z + 0.48 : door.z - 0.48;
+      }
+    };
+    if (!isSitting) nudgeIfOnDoor(player.root.position);
+    npcs.forEach((n) => nudgeIfOnDoor(n.char3d.root.position));
+  }
+
+  showToast(door.isOpen ? `🚪 ${door.label}を開けたよ！廊下に出られるよ` : `🚪 ${door.label}を閉めたよ`);
+  awardStamp({ id: "toggle_door", icon: "🚪", label: "とびらを開けしめした" });
+}
+
+function performWaterFlowers() {
+  schoolyard.triggerWaterFlowers();
+  sound.playWater();
+  showToast("🌷 花だんに水をあげたよ！お花がうれしそうに揺れているよ");
+  awardStamp({ id: "water_flowers", icon: "🌷", label: "花だんに水やりした" });
+}
+
+function performGymShoot() {
+  sound.playKick();
+  setTimeout(() => sound.playCorrect(), 240);
+  showToast("🏀 体育館でフリースロー練習！スパッとリングに入ったよ！");
+  awardStamp({ id: "gym_shoot", icon: "🏀", label: "体育館でシュート練習" });
+}
+
+function handleGoalScored() {
+  goalsScored += 1;
+  sound.playStamp();
+  showToast(`⚽ ナイスゴール！！（通算 ${goalsScored} ゴール目！）`);
+  awardStamp({ id: "soccer_goal", icon: "⚽", label: "校庭でゴールを決めた" });
+}
+
+// 掲示板モーダル
+const boardModalTitleEl = document.getElementById("board-modal-title");
+const boardModalSubEl = document.getElementById("board-modal-sub");
+const boardCardsEl = document.getElementById("board-cards");
+const boardPostSectionEl = document.getElementById("board-post-section");
+const boardNoteInputEl = document.getElementById("board-note-input");
+let activeBoardId = "main";
+
+function openBoardModal(boardId = "main") {
+  const board = BULLETIN_BOARDS[boardId] || BULLETIN_BOARDS.main;
+  activeBoardId = board.id;
+  closeDialogue();
+  sound.playTalk();
+
+  boardModalTitleEl.textContent = board.title;
+  boardModalSubEl.textContent = board.subtitle;
+  boardPostSectionEl.classList.toggle("hidden", !board.canPostNote);
+
+  renderBoardCards(board);
+  boardModalEl.classList.remove("hidden");
+  awardStamp({ id: "read_board", icon: "📌", label: "けいじばんを見た" });
+}
+
+function renderBoardCards(board) {
+  boardCardsEl.innerHTML = "";
+  board.cards.forEach((card) => {
+    const el = document.createElement("article");
+    el.className = `pin-note ${card.color}`;
+    const itemsHtml = card.items.map((txt) => `<li>${escapeHtml(txt)}</li>`).join("");
+    el.innerHTML = `
+      <span class="pin-badge">${escapeHtml(card.badge)}</span>
+      <h4 class="pin-title">${escapeHtml(card.title)}</h4>
+      <ul class="pin-items">${itemsHtml}</ul>
+    `;
+    boardCardsEl.appendChild(el);
+  });
+
+  if (board.canPostNote && saveData.boardNotes.length > 0) {
+    const myCard = document.createElement("article");
+    myCard.className = "pin-note player";
+    const itemsHtml = saveData.boardNotes
+      .slice(0, 6)
+      .map((n) => `<li>「${escapeHtml(n.text)}」 <small>(${escapeHtml(n.date)})</small></li>`)
+      .join("");
+    myCard.innerHTML = `
+      <span class="pin-badge">✨ じぶんのメモ</span>
+      <h4 class="pin-title">わたしが貼ったメモ</h4>
+      <ul class="pin-items">${itemsHtml}</ul>
+    `;
+    boardCardsEl.appendChild(myCard);
+  }
+}
+
+function postBoardNote() {
+  const text = boardNoteInputEl.value.trim();
+  if (!text) return;
+  const now = new Date();
+  const dateStr = `${now.getMonth() + 1}/${now.getDate()}`;
+  saveData.boardNotes.unshift({ text, date: dateStr });
+  writeSaveData(saveData);
+  boardNoteInputEl.value = "";
+  renderBoardCards(BULLETIN_BOARDS[activeBoardId]);
+  sound.playCorrect();
+  awardStamp({ id: "post_board_note", icon: "📝", label: "けいじばんにメモを貼った" });
+}
+
+document.getElementById("btn-board-close").addEventListener("click", () => boardModalEl.classList.add("hidden"));
+document.getElementById("btn-board-post").addEventListener("click", postBoardNote);
+boardNoteInputEl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") postBoardNote();
+});
+
+// ============================================================
+// クリック／タップ操作
+// ============================================================
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let pointerDownPos = { x: 0, y: 0 };
+
+renderer.domElement.addEventListener("pointerdown", (e) => {
+  pointerDownPos = { x: e.clientX, y: e.clientY };
+});
+
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (isAnyModalOpen() || isTransitioning) return;
+  const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+  if (dist > 8) return;
+
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(getClickableTargets(), false);
+  if (hits.length === 0) return;
+
+  const first = hits[0];
+  const ud = first.object.userData || {};
+
+  // 廊下から桜の校庭へ！
+  if (ud.interactType === "goSchoolyard") {
+    switchArea("schoolyard");
+    return;
+  }
+
+  // 校庭の昇降口から1くみの廊下へ戻る！
+  if (ud.interactType === "goClassroom") {
+    switchArea("classroom", { x: -3.7, z: -4.45 });
+    return;
+  }
+
+  // 体育館
+  if (ud.interactType === "gym") {
+    performGymShoot();
+    return;
+  }
+
+  // 花壇の水やり
+  if (ud.interactType === "flowerBed") {
+    performWaterFlowers();
+    return;
+  }
+
+  // サッカーボールを蹴る
+  if (ud.interactType === "soccerBall") {
+    if (isSitting) standUpFromSeat();
+    sound.playKick();
+    schoolyard.kickBall(player.root.position.x, player.root.position.z, 6.2);
+    return;
+  }
+
+  // 校庭のベンチに座る
+  if (ud.interactType === "yardBench") {
+    if (isSitting) {
+      standUpFromSeat();
+      return;
+    }
+    const ap = schoolyard.yardSeat.approachPos;
+    if (player.root.position.distanceTo(ap) <= 1.6) {
+      sitAt(schoolyard.yardSeat, "🌸 桜のベンチにすわったよ！（歩くか Space で立てます）", {
+        id: "sit_yard_bench",
+        icon: "🌸",
+        label: "桜のベンチにすわった"
+      });
+    } else {
+      const path = computeWalkPath(player.root.position.x, player.root.position.z, ap.x, ap.z, { ignorePlayer: true });
+      if (path && path.length > 0) {
+        walkPath = path;
+        pendingAction = { type: "yardBench" };
+        showWalkMarker(ap.x, ap.z);
+        sound.playTap();
+      } else {
+        sitAt(schoolyard.yardSeat, "🌸 桜のベンチにすわったよ！", {
+          id: "sit_yard_bench",
+          icon: "🌸",
+          label: "桜のベンチにすわった"
+        });
+      }
+    }
+    return;
+  }
+
+  // 教室の自分の席に座る
+  if (ud.interactType === "myDesk") {
+    if (isSitting) {
+      standUpFromSeat();
+      return;
+    }
+    const ap = classroom.mySeat.approachPos;
+    if (player.root.position.distanceTo(ap) <= 1.25) {
+      sitAt(classroom.mySeat, "🪑 じぶんの席にすわったよ！（歩くか Space で立てます）", {
+        id: "sit_my_desk",
+        icon: "🪑",
+        label: "じぶんの席にすわった"
+      });
+    } else {
+      const path = computeWalkPath(player.root.position.x, player.root.position.z, ap.x, ap.z, { ignorePlayer: true });
+      if (path && path.length > 0) {
+        walkPath = path;
+        pendingAction = { type: "myDesk" };
+        showWalkMarker(ap.x, ap.z);
+        sound.playTap();
+      } else {
+        sitAt(classroom.mySeat, "🪑 じぶんの席にすわったよ！", {
+          id: "sit_my_desk",
+          icon: "🪑",
+          label: "じぶんの席にすわった"
+        });
+      }
+    }
+    return;
+  }
+
+  // 黒板消し
+  if (ud.interactType === "eraser") {
+    if (isSitting) standUpFromSeat();
+    const targetX = -4.05;
+    const targetZ = -1.1;
+    const d = Math.hypot(player.root.position.x - targetX, player.root.position.z - targetZ);
+    if (d <= 1.6) {
+      player.root.rotation.y = -Math.PI / 2;
+      performBlackboardErase();
+    } else {
+      const path = computeWalkPath(player.root.position.x, player.root.position.z, targetX, targetZ, { ignorePlayer: true });
+      if (path && path.length > 0) {
+        walkPath = path;
+        pendingAction = { type: "eraser" };
+        showWalkMarker(targetX, targetZ);
+        sound.playTap();
+      } else {
+        performBlackboardErase();
+      }
+    }
+    return;
+  }
+
+  // NPCクリック
+  if (ud.interactType === "npc") {
+    const npc = ud.npc;
+    if (isSitting) standUpFromSeat();
+    sound.playTap();
+    const d = player.root.position.distanceTo(npc.char3d.root.position);
+    if (d <= 2.4) {
+      openDialogue(npc);
+    } else {
+      const dir = new THREE.Vector3()
+        .subVectors(player.root.position, npc.char3d.root.position)
+        .setY(0)
+        .normalize();
+      const targetPos = npc.char3d.root.position.clone().addScaledVector(dir, 1.1);
+      const path = computeWalkPath(player.root.position.x, player.root.position.z, targetPos.x, targetPos.z, { ignorePlayer: true });
+      if (path && path.length > 0) {
+        walkPath = path;
+        pendingAction = { type: "npc", npc };
+        showWalkMarker(path[path.length - 1].x, path[path.length - 1].z);
+      } else {
+        openDialogue(npc);
+      }
+    }
+    return;
+  }
+
+  if (ud.interactType === "door") {
+    handleToggleDoor(ud.doorId);
+    return;
+  }
+
+  if (ud.interactType === "board") {
+    openBoardModal(ud.boardId);
+    return;
+  }
+
+  if (ud.interactType === "hallSign") {
+    sound.playTalk();
+    showToast(`${ud.title}：${ud.message}`);
+    return;
+  }
+
+  if (first.object.name === "blackboard_interactive") {
+    sound.playTalk();
+    openLessonModal();
+    return;
+  }
+
+  // 床／グラウンドクリック移動
+  if (first.object.name === "walkable_floor") {
+    closeDialogue();
+    if (isSitting) standUpFromSeat();
+    const p = first.point;
+    const path = computeWalkPath(player.root.position.x, player.root.position.z, p.x, p.z, { ignorePlayer: true });
+    if (path && path.length > 0) {
+      walkPath = path;
+      pendingAction = null;
+      const last = path[path.length - 1];
+      showWalkMarker(last.x, last.z);
+      sound.playTap();
+    } else if (
+      currentArea === "classroom" &&
+      ((p.z < classroom.hallwayThresholdZ && player.root.position.z > classroom.hallwayThresholdZ) ||
+        (p.z > classroom.hallwayThresholdZ && player.root.position.z < classroom.hallwayThresholdZ))
+    ) {
+      sound.playGentleHint();
+      showToast("🚪 とびらが閉まっているよ！奥の引き戸をクリックして開けてみよう");
+    }
+  }
+});
+
+let markerOpacity = 0;
+function showWalkMarker(x, z) {
+  sharedWalkMarker.position.set(x, 0.055, z);
+  markerOpacity = 0.9;
+}
+
+// ============================================================
+// キーボード操作（WASD / 矢印 / Space）
+// ============================================================
+window.addEventListener("keydown", (e) => {
+  if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+  if (e.code === "Escape") {
+    closeAllModals();
+    closeDialogue();
+    return;
+  }
+  if (isAnyModalOpen() || isTransitioning) return;
+
+  if (e.code === "Space" || e.code === "Enter") {
+    if (activeDialogueNpc) {
+      e.preventDefault();
+      advanceDialogue();
+    } else if (isSitting) {
+      e.preventDefault();
+      standUpFromSeat();
+    } else if (nearbyAction) {
+      e.preventDefault();
+      executeNearbyAction(nearbyAction);
+    }
+    return;
+  }
+  keysPressed.add(e.code);
+});
+
+window.addEventListener("keyup", (e) => {
+  keysPressed.delete(e.code);
+});
+
+function executeNearbyAction(action) {
+  if (!action) return;
+  if (action.type === "standUp") {
+    standUpFromSeat();
+  } else if (action.type === "myDesk") {
+    sitAt(classroom.mySeat, "🪑 じぶんの席にすわったよ！（歩くか Space で立てます）", {
+      id: "sit_my_desk",
+      icon: "🪑",
+      label: "じぶんの席にすわった"
+    });
+  } else if (action.type === "yardBench") {
+    sitAt(schoolyard.yardSeat, "🌸 桜のベンチにすわったよ！（歩くか Space で立てます）", {
+      id: "sit_yard_bench",
+      icon: "🌸",
+      label: "桜のベンチにすわった"
+    });
+  } else if (action.type === "goSchoolyard") {
+    switchArea("schoolyard");
+  } else if (action.type === "goClassroom") {
+    switchArea("classroom", { x: -3.7, z: -4.45 });
+  } else if (action.type === "flowerBed") {
+    performWaterFlowers();
+  } else if (action.type === "gym") {
+    performGymShoot();
+  } else if (action.type === "soccerBall") {
+    sound.playKick();
+    schoolyard.kickBall(player.root.position.x, player.root.position.z, 6.2);
+  } else if (action.type === "eraser") {
+    player.root.rotation.y = -Math.PI / 2;
+    performBlackboardErase();
+  } else if (action.type === "npc") {
+    openDialogue(action.npc);
+  } else if (action.type === "door") {
+    handleToggleDoor(action.door.id);
+  } else if (action.type === "board") {
+    openBoardModal(action.id);
+  } else if (action.type === "hallSign") {
+    sound.playTalk();
+    showToast(`${action.data.title}：${action.data.message}`);
+  }
+}
+
+document.getElementById("btn-interact").addEventListener("click", () => {
+  executeNearbyAction(nearbyAction);
+});
+
+// ============================================================
+// 会話システム（教室用＆校庭用を自動切替）
+// ============================================================
+function openDialogue(npc) {
+  activeDialogueNpc = npc;
+  walkPath = [];
+  pendingAction = null;
+  npc.walkPath = [];
+  npc.waitTimer = 5.0;
+
+  const dx = player.root.position.x - npc.char3d.root.position.x;
+  const dz = player.root.position.z - npc.char3d.root.position.z;
+  npc.targetRotY = Math.atan2(dx, dz);
+  player.root.rotation.y = Math.atan2(-dx, -dz);
+  npc.char3d.triggerHop();
+  sound.playTalk();
+
+  const lines =
+    currentArea === "schoolyard" && npc.profile.yardDialogues
+      ? npc.profile.yardDialogues
+      : npc.profile.dialogues[currentTime] || npc.profile.dialogues.morning;
+  const line = lines[npc.dialogueIndex % lines.length];
+  npc.dialogueIndex = (npc.dialogueIndex + 1) % lines.length;
+
+  dialogueAvatarEl.textContent = npc.profile.avatar;
+  dialogueNameEl.textContent = npc.profile.name;
+  dialogueRoleEl.textContent = npc.profile.role;
+  dialogueTextEl.textContent = line;
+
+  dialogueChoicesEl.innerHTML = "";
+  if (npc.profile.canStartLesson) {
+    const lessonBtn = document.createElement("button");
+    lessonBtn.className = "choice-btn highlight";
+    lessonBtn.textContent = "📖 じゅぎょうを受ける";
+    lessonBtn.addEventListener("click", () => {
+      closeDialogue();
+      openLessonModal();
+    });
+    dialogueChoicesEl.appendChild(lessonBtn);
+  }
+
+  const moreBtn = document.createElement("button");
+  moreBtn.className = "choice-btn";
+  moreBtn.textContent = "💬 もっとはなす";
+  moreBtn.addEventListener("click", () => openDialogue(npc));
+  dialogueChoicesEl.appendChild(moreBtn);
+
+  const byeBtn = document.createElement("button");
+  byeBtn.className = "choice-btn";
+  byeBtn.textContent = "またあとでね";
+  byeBtn.addEventListener("click", closeDialogue);
+  dialogueChoicesEl.appendChild(byeBtn);
+
+  dialogueBoxEl.classList.remove("hidden");
+  nearbyPromptEl.classList.add("hidden");
+  if (bottomLeftHudEl) bottomLeftHudEl.classList.add("hidden");
+
+  if (npc.profile.stamp) {
+    awardStamp(npc.profile.stamp);
+  }
+}
+
+function advanceDialogue() {
+  if (activeDialogueNpc) openDialogue(activeDialogueNpc);
+}
+
+function closeDialogue() {
+  activeDialogueNpc = null;
+  dialogueBoxEl.classList.add("hidden");
+  if (bottomLeftHudEl) bottomLeftHudEl.classList.remove("hidden");
+}
+
+document.getElementById("btn-dialogue-close").addEventListener("click", closeDialogue);
+
+// ============================================================
+// 授業モーダル（小1〜中学生対応）
+// ============================================================
+const lessonSelectView = document.getElementById("lesson-select-view");
+const lessonQuizView = document.getElementById("lesson-quiz-view");
+const lessonDoneView = document.getElementById("lesson-done-view");
+
+const quizBadgeEl = document.getElementById("quiz-badge");
+const quizStepEl = document.getElementById("quiz-step");
+const chalkboardStarsEl = document.getElementById("chalkboard-stars");
+const quizQuestionEl = document.getElementById("quiz-question");
+const quizHintBoxEl = document.getElementById("quiz-hint-box");
+const quizOptionsEl = document.getElementById("quiz-options");
+const quizFeedbackEl = document.getElementById("quiz-feedback");
+const feedbackTitleEl = document.getElementById("feedback-title");
+const feedbackBodyEl = document.getElementById("feedback-body");
+const btnHint = document.getElementById("btn-hint");
+const btnNextQuestion = document.getElementById("btn-next-question");
+
+let selectedGrade = "elem_low";
+let selectedSubject = "math";
+let activeQuiz = [];
+let currentQIdx = 0;
+let solvedInSession = 0;
+let currentQResolved = false;
+
+function updateSubjectLabelsForGrade() {
+  const map = SUBJECT_LABELS[selectedGrade];
+  document.querySelectorAll(".subject-card").forEach((card) => {
+    const subj = card.dataset.subject;
+    const nameEl = card.querySelector(".subj-name");
+    if (nameEl && map[subj]) nameEl.textContent = map[subj];
+  });
+}
+
+document.querySelectorAll("#grade-chips .select-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    sound.playTap();
+    selectedGrade = chip.dataset.grade;
+    document.querySelectorAll("#grade-chips .select-chip").forEach((c) => {
+      c.classList.toggle("active", c === chip);
+    });
+    updateSubjectLabelsForGrade();
+  });
+});
+
+document.querySelectorAll("#subject-grid .subject-card").forEach((card) => {
+  card.addEventListener("click", () => {
+    sound.playTap();
+    selectedSubject = card.dataset.subject;
+    document.querySelectorAll("#subject-grid .subject-card").forEach((c) => {
+      c.classList.toggle("active", c === card);
+    });
+  });
+});
+
+function openLessonModal() {
+  closeDialogue();
+  lessonSelectView.classList.remove("hidden");
+  lessonQuizView.classList.add("hidden");
+  lessonDoneView.classList.add("hidden");
+  lessonModalEl.classList.remove("hidden");
+  updateSubjectLabelsForGrade();
+}
+
+function closeLessonModal() {
+  lessonModalEl.classList.add("hidden");
+}
+
+function startLessonSession() {
+  sound.playTalk();
+  activeQuiz = LESSONS[selectedGrade][selectedSubject] || [];
+  currentQIdx = 0;
+  solvedInSession = 0;
+
+  lessonSelectView.classList.add("hidden");
+  lessonDoneView.classList.add("hidden");
+  lessonQuizView.classList.remove("hidden");
+  renderQuestion();
+}
+
+function renderQuestion() {
+  const item = activeQuiz[currentQIdx];
+  currentQResolved = false;
+
+  const gradeName = GRADE_LABELS[selectedGrade];
+  const subjName = SUBJECT_LABELS[selectedGrade][selectedSubject];
+  quizBadgeEl.textContent = `${gradeName}・${subjName}`;
+  quizStepEl.textContent = `だい ${currentQIdx + 1} もん / ${activeQuiz.length}`;
+
+  chalkboardStarsEl.textContent = activeQuiz.map((_, i) => (i < solvedInSession ? "★" : "☆")).join(" ");
+  quizQuestionEl.innerHTML = item.q.replace(/\n/g, "<br>");
+  quizHintBoxEl.classList.add("hidden");
+  quizHintBoxEl.textContent = "";
+  quizFeedbackEl.classList.add("hidden");
+  quizFeedbackEl.className = "quiz-feedback hidden";
+  btnNextQuestion.classList.add("hidden");
+  btnHint.classList.remove("hidden");
+
+  quizOptionsEl.innerHTML = "";
+  item.options.forEach((optText, idx) => {
+    const btn = document.createElement("button");
+    btn.className = "option-btn";
+    btn.textContent = `${idx + 1}. ${optText}`;
+    btn.addEventListener("click", () => handleAnswer(idx, btn, item));
+    quizOptionsEl.appendChild(btn);
+  });
+}
+
+function handleAnswer(chosenIdx, btnEl, item) {
+  if (currentQResolved) return;
+
+  if (chosenIdx === item.answer) {
+    currentQResolved = true;
+    solvedInSession += 1;
+    btnEl.classList.add("correct");
+    Array.from(quizOptionsEl.children).forEach((b) => (b.disabled = true));
+
+    sound.playCorrect();
+    classroom.addBlackboardStar();
+    saveData.stars = (saveData.stars || 2) + 1;
+    writeSaveData(saveData);
+
+    chalkboardStarsEl.textContent = activeQuiz.map((_, i) => (i < solvedInSession ? "★" : "☆")).join(" ");
+    quizFeedbackEl.className = "quiz-feedback good";
+    feedbackTitleEl.textContent = "🌸 せいかい！バッチリだね！";
+    feedbackBodyEl.textContent = item.explain;
+
+    btnNextQuestion.textContent =
+      currentQIdx < activeQuiz.length - 1 ? "つぎのもんだいへ →" : "まとめを見る ✨";
+    btnNextQuestion.classList.remove("hidden");
+    btnHint.classList.add("hidden");
+  } else {
+    btnEl.classList.add("retry");
+    btnEl.disabled = true;
+    sound.playGentleHint();
+
+    quizFeedbackEl.className = "quiz-feedback gentle";
+    feedbackTitleEl.textContent = "💡 おしい！もう一回えらんでみよう";
+    feedbackBodyEl.textContent = `やまもと先生：「${item.hint}」`;
+  }
+}
+
+btnHint.addEventListener("click", () => {
+  const item = activeQuiz[currentQIdx];
+  if (!item) return;
+  sound.playGentleHint();
+  quizHintBoxEl.textContent = `💡 先生のヒント：${item.hint}`;
+  quizHintBoxEl.classList.remove("hidden");
+});
+
+btnNextQuestion.addEventListener("click", () => {
+  if (currentQIdx < activeQuiz.length - 1) {
+    currentQIdx += 1;
+    renderQuestion();
+  } else {
+    finishLesson();
+  }
+});
+
+document.getElementById("btn-quit-lesson").addEventListener("click", closeLessonModal);
+
+function finishLesson() {
+  lessonQuizView.classList.add("hidden");
+  lessonDoneView.classList.remove("hidden");
+
+  const gradeName = GRADE_LABELS[selectedGrade];
+  const subjName = SUBJECT_LABELS[selectedGrade][selectedSubject];
+
+  document.getElementById("done-title").textContent = "じゅぎょう おつかれさま！";
+  document.getElementById("done-message").textContent =
+    `やまもと先生：「${gradeName}の『${subjName}』を全問クリアしたな！黒板の星もふえたぞ！」`;
+  const stampId = `lesson_${selectedGrade}_${selectedSubject}`;
+  const stampLabel = `${gradeName}・${subjName}`;
+  document.getElementById("done-stamp").textContent = `🌟 スタンプ「${stampLabel}」をゲット！`;
+  awardStamp({ id: stampId, icon: "🌟", label: stampLabel });
+}
+
+document.getElementById("btn-lesson-quick").addEventListener("click", () => {
+  sound.playTap();
+  openLessonModal();
+});
+document.getElementById("btn-start-lesson").addEventListener("click", startLessonSession);
+document.getElementById("btn-lesson-close").addEventListener("click", closeLessonModal);
+document.getElementById("btn-another-lesson").addEventListener("click", openLessonModal);
+document.getElementById("btn-back-classroom").addEventListener("click", closeLessonModal);
+
+// ============================================================
+// おもいで帳
+// ============================================================
+const stampListEl = document.getElementById("stamp-list");
+const diaryInputEl = document.getElementById("diary-input");
+const diaryEntriesEl = document.getElementById("diary-entries");
+
+function renderDiaryModal() {
+  stampListEl.innerHTML = "";
+  saveData.stamps.forEach((s) => {
+    const pill = document.createElement("div");
+    pill.className = "stamp-pill";
+    pill.textContent = `${s.icon} ${s.label}`;
+    stampListEl.appendChild(pill);
+  });
+
+  diaryEntriesEl.innerHTML = "";
+  if (saveData.diary.length === 0) {
+    const empty = document.createElement("li");
+    empty.textContent = "まだ日記はありません。今日の授業や校庭で遊んだことなどを書いてみよう！";
+    diaryEntriesEl.appendChild(empty);
+  } else {
+    saveData.diary.forEach((entry) => {
+      const li = document.createElement("li");
+      li.innerHTML = `<span>${escapeHtml(entry.text)}</span><span class="diary-date">${entry.date}</span>`;
+      diaryEntriesEl.appendChild(li);
+    });
+  }
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+document.getElementById("btn-diary").addEventListener("click", () => {
+  sound.playTap();
+  renderDiaryModal();
+  diaryModalEl.classList.remove("hidden");
+});
+document.getElementById("btn-diary-close").addEventListener("click", () => diaryModalEl.classList.add("hidden"));
+document.getElementById("btn-save-diary").addEventListener("click", saveDiaryNote);
+diaryInputEl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") saveDiaryNote();
+});
+
+function saveDiaryNote() {
+  const text = diaryInputEl.value.trim();
+  if (!text) return;
+  const now = new Date();
+  const dateStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  saveData.diary.unshift({ text, date: dateStr });
+  writeSaveData(saveData);
+  diaryInputEl.value = "";
+  awardStamp({ id: "first_diary", icon: "📝", label: "ひとこと日記を書いた" });
+  renderDiaryModal();
+  sound.playCorrect();
+}
+
+const btnSound = document.getElementById("btn-sound");
+btnSound.addEventListener("click", () => {
+  sound.enabled = !sound.enabled;
+  btnSound.textContent = sound.enabled ? "🔊" : "🔇";
+  if (sound.enabled) sound.playTap();
+});
+
+document.getElementById("btn-help").addEventListener("click", () => {
+  sound.playTap();
+  helpModalEl.classList.remove("hidden");
+});
+document.getElementById("btn-help-close").addEventListener("click", () => helpModalEl.classList.add("hidden"));
+document.getElementById("btn-help-ok").addEventListener("click", () => helpModalEl.classList.add("hidden"));
+
+function isAnyModalOpen() {
+  return (
+    !lessonModalEl.classList.contains("hidden") ||
+    !diaryModalEl.classList.contains("hidden") ||
+    !boardModalEl.classList.contains("hidden") ||
+    !helpModalEl.classList.contains("hidden")
+  );
+}
+
+function closeAllModals() {
+  lessonModalEl.classList.add("hidden");
+  diaryModalEl.classList.add("hidden");
+  boardModalEl.classList.add("hidden");
+  helpModalEl.classList.add("hidden");
+}
+
+// ============================================================
+// NPCの自律移動ロジック（教室＆校庭どちらでも動く！）
+// ============================================================
+function updateNpcsAI(dt, elapsed) {
+  for (const npc of npcs) {
+    const pos = npc.char3d.root.position;
+    const isTalking = activeDialogueNpc === npc;
+
+    if (isTalking || isAnyModalOpen() || isTransitioning) {
+      npc.isMoving = false;
+      npc.char3d.root.rotation.y = lerpAngle(npc.char3d.root.rotation.y, npc.targetRotY, dt * 6);
+      npc.char3d.update(dt, elapsed, false, false);
+      continue;
+    }
+
+    const distToPlayer = pos.distanceTo(player.root.position);
+    if (!isSitting && distToPlayer < 1.2) {
+      npc.isMoving = false;
+      const dx = player.root.position.x - pos.x;
+      const dz = player.root.position.z - pos.z;
+      npc.targetRotY = Math.atan2(dx, dz);
+      npc.char3d.root.rotation.y = lerpAngle(npc.char3d.root.rotation.y, npc.targetRotY, dt * 5);
+      npc.char3d.update(dt, elapsed, false, false);
+      continue;
+    }
+
+    if (npc.walkPath.length > 0) {
+      const target = npc.walkPath[0];
+      const dx = target.x - pos.x;
+      const dz = target.z - pos.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist > 0.14) {
+        const stepDist = Math.min(dist, npc.walkSpeed * dt);
+        const nx = pos.x + (dx / dist) * stepDist;
+        const nz = pos.z + (dz / dist) * stepDist;
+        const checkOpts = { ignoreNpc: npc, ignorePlayer: false, includeNpcBlock: true };
+
+        if (canStandAt(nx, nz, checkOpts)) {
+          pos.x = nx;
+          pos.z = nz;
+          npc.targetRotY = Math.atan2(dx, dz);
+          npc.isMoving = true;
+        } else {
+          npc.walkPath = [];
+          npc.waitTimer = 2.0 + Math.random() * 2.5;
+          npc.isMoving = false;
+        }
+      } else {
+        npc.walkPath.shift();
+        if (npc.walkPath.length === 0) {
+          npc.waitTimer = 3.5 + Math.random() * 4.5;
+          npc.isMoving = false;
+          npc.targetRotY = (Math.random() - 0.5) * Math.PI * 1.4;
+        }
+      }
+    } else {
+      npc.isMoving = false;
+      npc.waitTimer -= dt;
+      if (npc.waitTimer <= 0) {
+        const spots =
+          currentArea === "schoolyard"
+            ? npc.profile.yardWanderSpots || [npc.profile.yardPosition]
+            : npc.profile.wanderSpots || [npc.profile.position];
+        const spot = spots[Math.floor(Math.random() * spots.length)];
+        const gx = spot.x + (Math.random() - 0.5) * 0.5;
+        const gz = spot.z + (Math.random() - 0.5) * 0.5;
+        const path = computeWalkPath(pos.x, pos.z, gx, gz, {
+          ignoreNpc: npc,
+          ignorePlayer: false,
+          includeNpcBlock: true
+        });
+        if (path && path.length > 0) {
+          npc.walkPath = path;
+        } else {
+          npc.waitTimer = 2.5 + Math.random() * 2.0;
+        }
+      }
+    }
+
+    npc.char3d.root.rotation.y = lerpAngle(npc.char3d.root.rotation.y, npc.targetRotY, dt * 6);
+    npc.char3d.update(dt, elapsed, npc.isMoving, false);
+  }
+}
+
+// ============================================================
+// メインループ
+// ============================================================
+const clock = new THREE.Clock();
+const tempVec = new THREE.Vector3();
+
+function projectToScreen(worldPos, el, visible) {
+  tempVec.copy(worldPos);
+  tempVec.project(camera);
+  if (!visible || tempVec.z >= 1) {
+    el.style.opacity = "0";
+    return;
+  }
+  const sx = (tempVec.x * 0.5 + 0.5) * window.innerWidth;
+  const sy = (-tempVec.y * 0.5 + 0.5) * window.innerHeight;
+  el.style.left = `${sx}px`;
+  el.style.top = `${sy}px`;
+  el.style.opacity = "1";
+}
+
+function updateLabels() {
+  const show = !isAnyModalOpen() && !isTransitioning;
+  npcs.forEach((npc) => {
+    const p = npc.char3d.root.position.clone();
+    p.y += npc.char3d.labelAnchorHeight;
+    projectToScreen(p, npc.labelEl, show);
+  });
+
+  if (classroom.mySeat) {
+    projectToScreen(classroom.mySeat.labelPos, mySeatLabelEl, show && currentArea === "classroom" && !isSitting);
+  }
+  projectToScreen(new THREE.Vector3(-0.3, 2.3, -1.2), entranceLabelEl, show && currentArea === "schoolyard");
+  projectToScreen(new THREE.Vector3(6.65, 3.6, -0.5), gymLabelEl, show && currentArea === "schoolyard");
+}
+
+function detectNearbyAction() {
+  if (isSitting) {
+    return { type: "standUp", icon: "🚶", label: "席をたつ" };
+  }
+
+  let best = null;
+  let bestDist = 1.75;
+
+  for (const npc of npcs) {
+    const d = player.root.position.distanceTo(npc.char3d.root.position);
+    if (d < bestDist) {
+      bestDist = d;
+      best = {
+        type: "npc",
+        npc,
+        icon: npc.profile.canStartLesson ? "📖" : "💬",
+        label: `${npc.profile.name}とはなす`
+      };
+    }
+  }
+
+  // 校庭のサッカーボール近接
+  if (currentArea === "schoolyard") {
+    const db = Math.hypot(
+      player.root.position.x - schoolyard.ballMesh.position.x,
+      player.root.position.z - schoolyard.ballMesh.position.z
+    );
+    if (db < 1.35 && db < bestDist) {
+      bestDist = db;
+      best = { type: "soccerBall", icon: "⚽", label: "ボールを蹴る！" };
+    }
+  }
+
+  for (const prop of activeEnv().interactiveProps) {
+    const d = Math.hypot(
+      player.root.position.x - prop.position.x,
+      player.root.position.z - prop.position.z
+    );
+    const threshold =
+      prop.type === "goClassroom" || prop.type === "gym" ? 2.1 : prop.type === "door" ? 1.5 : 1.85;
+    if (d < threshold && d < bestDist) {
+      bestDist = d;
+      if (prop.type === "door") {
+        best = {
+          type: "door",
+          door: prop.door,
+          icon: "🚪",
+          label: prop.door.isOpen ? `${prop.door.label}をしめる` : `${prop.door.label}をあける`
+        };
+      } else if (prop.type === "board") {
+        best = { type: "board", id: prop.id, icon: "📌", label: prop.label };
+      } else if (prop.type === "eraser") {
+        const clean = classroom.getBlackboardCleanLevel() >= 3;
+        best = {
+          type: "eraser",
+          icon: clean ? "✏️" : "🧽",
+          label: clean ? "黒板にチョークで書く" : "黒板をけす"
+        };
+      } else if (prop.type === "myDesk") {
+        best = { type: "myDesk", icon: "🪑", label: prop.label };
+      } else if (prop.type === "goSchoolyard") {
+        best = { type: "goSchoolyard", icon: "🌸", label: prop.label };
+      } else if (prop.type === "goClassroom") {
+        best = { type: "goClassroom", icon: "🏫", label: prop.label };
+      } else if (prop.type === "flowerBed") {
+        best = { type: "flowerBed", icon: "🌷", label: prop.label };
+      } else if (prop.type === "yardBench") {
+        best = { type: "yardBench", icon: "🪑", label: prop.label };
+      } else if (prop.type === "gym") {
+        best = { type: "gym", icon: "🏀", label: prop.label };
+      } else if (prop.type === "hallSign") {
+        best = { type: "hallSign", data: prop.data, icon: "🗺️", label: prop.label };
+      }
+    }
+  }
+
+  return best;
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const elapsed = clock.elapsedTime;
+
+  let isMoving = false;
+  const speed = currentArea === "schoolyard" ? 3.5 : 2.85;
+
+  if (!isAnyModalOpen() && !activeDialogueNpc && !isTransitioning) {
+    let moveX = 0;
+    let moveZ = 0;
+    if (keysPressed.has("KeyW") || keysPressed.has("ArrowUp")) moveZ -= 1;
+    if (keysPressed.has("KeyS") || keysPressed.has("ArrowDown")) moveZ += 1;
+    if (keysPressed.has("KeyA") || keysPressed.has("ArrowLeft")) moveX -= 1;
+    if (keysPressed.has("KeyD") || keysPressed.has("ArrowRight")) moveX += 1;
+
+    if (moveX !== 0 || moveZ !== 0) {
+      if (isSitting) standUpFromSeat();
+      walkPath = [];
+      pendingAction = null;
+      const camForward = new THREE.Vector3();
+      camera.getWorldDirection(camForward);
+      camForward.y = 0;
+      camForward.normalize();
+      const camRight = new THREE.Vector3().crossVectors(camForward, new THREE.Vector3(0, 1, 0)).normalize();
+
+      const moveDir = new THREE.Vector3()
+        .addScaledVector(camForward, -moveZ)
+        .addScaledVector(camRight, moveX)
+        .normalize();
+
+      const nextX = player.root.position.x + moveDir.x * speed * dt;
+      const nextZ = player.root.position.z + moveDir.z * speed * dt;
+      if (canStandAt(nextX, player.root.position.z, { ignorePlayer: true })) player.root.position.x = nextX;
+      if (canStandAt(player.root.position.x, nextZ, { ignorePlayer: true })) player.root.position.z = nextZ;
+
+      const targetAngle = Math.atan2(moveDir.x, moveDir.z);
+      player.root.rotation.y = lerpAngle(player.root.rotation.y, targetAngle, dt * 10);
+      isMoving = true;
+    } else if (walkPath.length > 0 && !isSitting) {
+      const target = walkPath[0];
+      const dx = target.x - player.root.position.x;
+      const dz = target.z - player.root.position.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist > 0.14) {
+        const stepDist = Math.min(dist, speed * dt);
+        const vx = (dx / dist) * stepDist;
+        const vz = (dz / dist) * stepDist;
+        const nextX = player.root.position.x + vx;
+        const nextZ = player.root.position.z + vz;
+
+        let moved = false;
+        if (canStandAt(nextX, player.root.position.z, { ignorePlayer: true })) {
+          player.root.position.x = nextX;
+          moved = true;
+        }
+        if (canStandAt(player.root.position.x, nextZ, { ignorePlayer: true })) {
+          player.root.position.z = nextZ;
+          moved = true;
+        }
+
+        if (moved) {
+          const targetAngle = Math.atan2(dx, dz);
+          player.root.rotation.y = lerpAngle(player.root.rotation.y, targetAngle, dt * 12);
+          isMoving = true;
+        } else {
+          walkPath = [];
+          pendingAction = null;
+        }
+      } else {
+        walkPath.shift();
+        if (walkPath.length === 0 && pendingAction) {
+          const act = pendingAction;
+          pendingAction = null;
+          executeNearbyAction(act);
+        }
+      }
+    }
+  }
+
+  // エリア固有の更新
+  if (currentArea === "classroom") {
+    const inHallway = player.root.position.z < classroom.hallwayThresholdZ;
+    if (inHallway !== wasInHallway) {
+      wasInHallway = inHallway;
+      if (inHallway) {
+        badgeTitleEl.textContent = "ひだまり学園 ろうか";
+        awardStamp({ id: "walk_hallway", icon: "🌸", label: "ろうかをおさんぽ" });
+      } else {
+        badgeTitleEl.textContent = "ひだまり学園 1くみ";
+      }
+    }
+    const desiredTargetZ = inHallway ? -2.2 : -0.4;
+    controls.target.z = THREE.MathUtils.lerp(controls.target.z, desiredTargetZ, dt * 2.2);
+
+    classroom.updateDoors(dt);
+    classroom.updateEraser(dt);
+
+    const posAttr = classroom.dustParticles.geometry.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      let y = posAttr.getY(i) + Math.sin(elapsed * 0.7 + i) * 0.0012;
+      if (y > 3.2) y = 0.6;
+      posAttr.setY(i, y);
+    }
+    posAttr.needsUpdate = true;
+  } else {
+    schoolyard.update(dt, elapsed, isSitting ? null : player.root.position, handleGoalScored);
+  }
+
+  nearbyAction = detectNearbyAction();
+  if (nearbyAction && !activeDialogueNpc && !isAnyModalOpen() && !isTransitioning) {
+    interactIconEl.textContent = nearbyAction.icon;
+    interactLabelEl.textContent = nearbyAction.label;
+    nearbyPromptEl.classList.remove("hidden");
+  } else {
+    nearbyPromptEl.classList.add("hidden");
+  }
+
+  player.update(dt, elapsed, isMoving, isSitting);
+  updateNpcsAI(dt, elapsed);
+
+  if (markerOpacity > 0) {
+    markerOpacity = Math.max(0, markerOpacity - dt * 1.4);
+    sharedMarkerMat.opacity = markerOpacity;
+    const s = 1 + (1 - markerOpacity) * 0.45;
+    sharedWalkMarker.scale.set(s, s, 1);
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+  updateLabels();
+}
+
+function lerpAngle(current, target, t) {
+  let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * Math.min(1, t);
+}
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+setTimeOfDay("morning");
+animate();
+
+const loadingEl = document.getElementById("loading-overlay");
+setTimeout(() => {
+  loadingEl.classList.add("fade-out");
+  setTimeout(() => loadingEl.classList.add("hidden"), 550);
+}, 350);
