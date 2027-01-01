@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ひだまり学園 ― ほのぼの3D学校スローライフ</title>
+  <title>せいほう高校 ひだまり校舎 ― ほのぼの3D学校スローライフ</title>
   <link rel="stylesheet" href="./css/style.css" />
   <script type="importmap">
     {
@@ -28,7 +28,7 @@
   <div id="loading-overlay">
     <div class="loading-card">
       <div class="loading-icon">🏫</div>
-      <h2>ひだまり学園</h2>
+      <h2>せいほう高校 ひだまり校舎</h2>
       <p id="loading-message">教室のじゅんびをしています...</p>
     </div>
   </div>
@@ -38,13 +38,14 @@
     <div class="school-badge">
       <span class="badge-icon">🌸</span>
       <div>
-        <div class="badge-title">ひだまり学園 1くみ</div>
-        <div class="badge-sub" id="time-subtitle">あさの ひだまり</div>
+        <div class="badge-title">せいほう高校 ひだまり校舎・1くみ</div>
+        <div class="badge-sub" id="time-subtitle">さわやかな あさ</div>
       </div>
     </div>
 
     <div class="time-switcher" role="group" aria-label="場所の切り替え">
       <button class="area-btn active" data-area="classroom">🏫 1くみ</button>
+      <button class="area-btn" data-area="library">📚 としょしつ</button>
       <button class="area-btn" data-area="schoolyard">🌸 校庭</button>
     </div>
 
@@ -255,12 +256,54 @@
     </div>
   </div>
 
+  <!-- 図書室の本棚・読書モーダル -->
+  <div id="book-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="book-modal-title">
+    <div class="modal-card book-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="book-modal-title">📚 ものがたりの本棚</h2>
+          <p class="modal-sub" id="book-modal-sub">読みたい本をえらんで開いてみよう！</p>
+        </div>
+        <button id="btn-book-close" class="close-x" aria-label="とじる">✕</button>
+      </div>
+
+      <!-- 本棚一覧ビュー -->
+      <div id="book-list-view">
+        <div id="book-list-grid" class="book-list-grid"></div>
+        <div id="library-card-summary" class="library-card-summary"></div>
+      </div>
+
+      <!-- 本のページ閲覧ビュー -->
+      <div id="book-reader-view" class="hidden">
+        <div class="book-spread">
+          <div class="book-spread-head">
+            <span id="reader-book-icon" class="reader-icon">📖</span>
+            <div>
+              <h3 id="reader-book-title">本のタイトル</h3>
+              <div id="reader-book-author" class="reader-author">著者名</div>
+            </div>
+            <span id="reader-page-num" class="reader-page-num">1 / 3 ページ</span>
+          </div>
+          <p id="reader-page-text" class="reader-page-text"></p>
+        </div>
+
+        <div class="quiz-actions">
+          <button id="btn-book-back-list" class="pill-btn">← 本棚にもどる</button>
+          <div class="quiz-actions-right">
+            <button id="btn-book-prev" class="pill-btn">◀ まえのページ</button>
+            <button id="btn-book-next" class="pill-btn primary">つぎのページ ▶</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- あそびかたモーダル -->
   <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
     <div class="modal-card help-card">
       <div class="modal-header">
         <div>
-          <h2 id="help-modal-title">🌸 ひだまり学園のあそびかた</h2>
+          <h2 id="help-modal-title">🌸 せいほう高校 ひだまり校舎のあそびかた</h2>
           <p class="modal-sub">教室や廊下を自由に歩いて、学校生活をたのしもう！</p>
         </div>
         <button id="btn-help-close" class="close-x" aria-label="とじる">✕</button>

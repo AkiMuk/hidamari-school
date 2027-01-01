@@ -75,6 +75,20 @@ html, body {
   border-color: var(--accent-mint);
 }
 
+.char-label.portal-label {
+  pointer-events: auto;
+  cursor: pointer;
+  background: rgba(255, 250, 240, 0.96);
+  border-color: var(--accent-coral);
+  color: var(--wood-dark);
+  padding: 5px 11px;
+}
+
+.char-label.portal-label:hover {
+  transform: translate(-50%, -108%) scale(1.05);
+  background: #fff4e2;
+}
+
 .char-label .label-badge {
   font-size: 11px;
   background: #f3e4cb;
@@ -128,13 +142,13 @@ html, body {
 /* 上部HUD */
 .top-hud {
   position: fixed;
-  top: 16px;
-  left: 16px;
-  right: 16px;
+  top: 14px;
+  left: 14px;
+  right: 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
   pointer-events: none;
   z-index: 20;
@@ -147,11 +161,11 @@ html, body {
 .school-badge {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   background: var(--card-bg);
   border: 2px solid var(--wood-light);
   border-radius: 999px;
-  padding: 8px 16px 8px 12px;
+  padding: 6px 13px 6px 10px;
   box-shadow: var(--shadow-soft);
 }
 
@@ -187,9 +201,9 @@ html, body {
   background: transparent;
   color: var(--ink-soft);
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
-  padding: 6px 13px;
+  padding: 6px 10px;
   border-radius: 999px;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -975,6 +989,135 @@ html, body {
   font-size: 14px;
   color: var(--wood-dark);
   margin-bottom: 8px;
+}
+
+/* 図書室の本棚・読書モーダル */
+.book-card {
+  width: min(720px, 100%);
+}
+
+.book-list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.book-item-btn {
+  border: 2px solid var(--wood-light);
+  background: #fff8ec;
+  border-radius: 16px;
+  padding: 15px 14px;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.book-item-btn:hover {
+  transform: translateY(-2px);
+  border-color: var(--wood-mid);
+  background: #fef2de;
+}
+
+.book-item-btn.read {
+  background: #eef8f2;
+  border-color: var(--accent-mint);
+}
+
+.book-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.book-item-icon {
+  font-size: 26px;
+}
+
+.book-read-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #d7f0e2;
+  color: #276347;
+}
+
+.book-item-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--wood-dark);
+  line-height: 1.4;
+}
+
+.book-item-author {
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.library-card-summary {
+  background: #f5ecdc;
+  border: 2px dashed var(--wood-mid);
+  border-radius: 14px;
+  padding: 11px 14px;
+  font-size: 13px;
+  color: var(--wood-dark);
+  font-weight: 700;
+}
+
+.book-spread {
+  background: linear-gradient(180deg, #fffdf7 0%, #fbf3e3 100%);
+  border: 3px solid var(--wood-light);
+  border-left: 10px solid var(--wood-mid);
+  border-radius: 16px;
+  padding: 20px 22px;
+  margin-bottom: 16px;
+  box-shadow: inset 0 0 18px rgba(138, 100, 58, 0.08);
+}
+
+.book-spread-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 2px dashed #e5d2b3;
+}
+
+.reader-icon {
+  font-size: 32px;
+}
+
+.book-spread-head h3 {
+  font-size: 17px;
+  color: var(--wood-dark);
+}
+
+.reader-author {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.reader-page-num {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 800;
+  background: #f1e3ca;
+  color: var(--wood-dark);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.reader-page-text {
+  font-size: 16px;
+  line-height: 1.95;
+  color: var(--ink);
+  min-height: 130px;
+  user-select: text;
 }
 
 /* あそびかた */

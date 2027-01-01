@@ -146,11 +146,11 @@ function createBlackboardTexture(starCount = 2, cleanLevel = 0) {
     ctx.fillText("a + b = ?", 335, 160);
   }
 
-  // 中央：クラス名・日直・星（cleanLevel <= 1 のとき表示）
+  // 中央：学校名・日直・星（cleanLevel <= 1 のとき表示）
   if (cleanLevel <= 1) {
     ctx.fillStyle = "rgba(255, 245, 200, 0.92)";
-    ctx.font = "bold 36px sans-serif";
-    ctx.fillText("ひだまり 1くみ", 375, 85);
+    ctx.font = "bold 30px sans-serif";
+    ctx.fillText("せいほう高校 ひだまり校舎", 318, 85);
     ctx.fillStyle = "rgba(245, 250, 246, 0.84)";
     ctx.font = "24px sans-serif";
     ctx.fillText("きょうの日直：ハル ＆ あかり", 350, 232);
@@ -873,44 +873,68 @@ export function buildClassroomDiorama() {
   root.add(leftSign);
   clickableObjects.push(leftSign);
 
-  // 廊下左端の床に「校庭へ」の桜ピンクマット
+  // 廊下左端の床に「校庭へ」の桜ピンクマット＋大きめクリック判定
   const exitMat = new THREE.Mesh(
-    new THREE.BoxGeometry(0.85, 0.024, 1.25),
+    new THREE.BoxGeometry(1.15, 0.024, 1.55),
     mat(0xf5c4d1, 0.85)
   );
-  exitMat.position.set(-roomW / 2 + 0.55, 0.054, -4.45);
+  exitMat.position.set(-roomW / 2 + 0.65, 0.054, -4.45);
   exitMat.userData = { interactType: "goSchoolyard" };
   root.add(exitMat);
   clickableObjects.push(exitMat);
+
+  const yardPortalHit = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 2.3, 1.7),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  yardPortalHit.position.set(-roomW / 2 + 0.6, 1.15, -4.45);
+  yardPortalHit.userData = { interactType: "goSchoolyard" };
+  root.add(yardPortalHit);
+  clickableObjects.push(yardPortalHit);
 
   interactiveProps.push({
     type: "goSchoolyard",
     id: "portal_yard",
     label: "桜の校庭・体育館へ出る",
-    position: new THREE.Vector3(-roomW / 2 + 0.6, 0, -4.45)
+    position: new THREE.Vector3(-roomW / 2 + 0.75, 0, -4.45)
   });
 
+  // 廊下右端：図書室への移動ポータル！
   const rightSignMat = new THREE.MeshStandardMaterial({
-    map: createSignTexture("保健室・図書室 →", "（ほっと休めるお部屋を準備中）", "#eef8f2"),
+    map: createSignTexture("としょしつへ →", "歩いて入る / クリック！", "#eef8f2"),
     roughness: 0.78
   });
-  const rightSign = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.56, 1.25), [
+  const rightSign = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 1.38), [
     trimMat, rightSignMat, trimMat, trimMat, trimMat, trimMat
   ]);
   rightSign.position.set(roomW / 2 - 0.05, 1.85, -4.45);
-  rightSign.userData = {
-    interactType: "hallSign",
-    title: "🍵 保健室・図書室へ",
-    message: "この先には、ちょっと疲れたときに温かいお茶を飲める『保健室』や『図書室』を追加できます！"
-  };
+  rightSign.userData = { interactType: "goLibrary" };
   root.add(rightSign);
   clickableObjects.push(rightSign);
+
+  const libMat = new THREE.Mesh(
+    new THREE.BoxGeometry(1.15, 0.024, 1.55),
+    mat(0xaad9be, 0.85)
+  );
+  libMat.position.set(roomW / 2 - 0.65, 0.054, -4.45);
+  libMat.userData = { interactType: "goLibrary" };
+  root.add(libMat);
+  clickableObjects.push(libMat);
+
+  const libPortalHit = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 2.3, 1.7),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  libPortalHit.position.set(roomW / 2 - 0.6, 1.15, -4.45);
+  libPortalHit.userData = { interactType: "goLibrary" };
+  root.add(libPortalHit);
+  clickableObjects.push(libPortalHit);
+
   interactiveProps.push({
-    type: "hallSign",
-    id: "sign_nurse",
-    label: "保健室への案内を見る",
-    data: rightSign.userData,
-    position: new THREE.Vector3(roomW / 2 - 0.3, 0, -4.45)
+    type: "goLibrary",
+    id: "portal_library",
+    label: "としょしつに入る",
+    position: new THREE.Vector3(roomW / 2 - 0.75, 0, -4.45)
   });
 
   // ---- 6. 奥壁中央のコルク掲示板（クリック＆近接で閲覧可能）----

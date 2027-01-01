@@ -2,10 +2,12 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildClassroomDiorama } from "./classroom.js";
 import { buildSchoolyardDiorama } from "./schoolyard.js";
+import { buildLibraryDiorama } from "./library.js";
 import { createChibiCharacter } from "./characters3d.js";
 import { NPC_PROFILES, PLAYER_APPEARANCE, TIME_SETTINGS } from "../data/characters.js";
 import { GRADE_LABELS, LESSONS, SUBJECT_LABELS } from "../data/lessons.js";
 import { BULLETIN_BOARDS } from "../data/boards.js";
+import { BOOK_SHELVES, getAllBooks } from "../data/books.js";
 
 // ============================================================
 // 効果音（Web Audio API・外部音声ファイル不要）
@@ -68,6 +70,11 @@ class GentleSound {
     [660, 780, 880, 740, 920].forEach((f, i) => {
       this.tone(f, 0.09, "sine", 0.045, i * 0.07);
     });
+  }
+
+  playPageTurn() {
+    this.tone(720, 0.06, "triangle", 0.045, 0);
+    this.tone(920, 0.07, "sine", 0.04, 0.04);
   }
 
   playEraserSwipe() {
@@ -161,27 +168,155 @@ class GentleSound {
 const sound = new GentleSound();
 
 // ============================================================
+// 時間帯別BGMマネージャー（あさ：morning_bgm.mp3 をループ再生）
+// ============================================================
+const BGM_TRACKS = {
+  morning: "./audio/morning_bgm.mp3",
+  noon: "./audio/noon_bgm.mp3",
+  sunset: "./audio/sunset_bgm.mp3"
+};
+
+class BgmManager {
+  constructor() {
+    this.targetVolume = 0.36;
+    this.enabled = true;
+    this.activeTimeKey = null;
+    this.currentAudio = null;
+    this.fadeTimers = new Map();
+    this.pendingUnlock = false;
+    this.audios = {};
+
+    for (const [key, src] of Object.entries(BGM_TRACKS)) {
+      if (!src) continue;
+      const audio = new Audio(src);
+      audio.loop = true;
+      audio.preload = "auto";
+      audio.volume = 0;
+      this.audios[key] = audio;
+    }
+
+    // ブラウザの自動再生制限で止まった場合、最初のクリック／キー操作で自然に再生開始
+    const unlock = () => {
+      if (this.pendingUnlock && this.enabled) {
+        this.pendingUnlock = false;
+        this.applyCurrentTrack();
+      }
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock, { passive: true });
+  }
+
+  clearFade(audio) {
+    if (!audio) return;
+    const t = this.fadeTimers.get(audio);
+    if (t) {
+      clearInterval(t);
+      this.fadeTimers.delete(audio);
+    }
+  }
+
+  setTime(timeKey) {
+    if (this.activeTimeKey === timeKey) return;
+    this.activeTimeKey = timeKey;
+    this.applyCurrentTrack();
+  }
+
+  setEnabled(flag) {
+    this.enabled = flag;
+    if (!flag) {
+      this.pendingUnlock = false;
+      Object.values(this.audios).forEach((a) => this.fadeOutAndPause(a));
+    } else {
+      this.applyCurrentTrack();
+    }
+  }
+
+  applyCurrentTrack() {
+    const nextAudio = this.audios[this.activeTimeKey] || null;
+    Object.values(this.audios).forEach((a) => {
+      if (a !== nextAudio) this.fadeOutAndPause(a);
+    });
+    this.currentAudio = nextAudio;
+
+    if (!this.enabled || !nextAudio) return;
+
+    const playPromise = nextAudio.play();
+    if (playPromise && typeof playPromise.then === "function") {
+      playPromise
+        .then(() => {
+          this.pendingUnlock = false;
+          this.fadeIn(nextAudio);
+        })
+        .catch(() => {
+          this.pendingUnlock = true;
+        });
+    } else {
+      this.fadeIn(nextAudio);
+    }
+  }
+
+  fadeIn(audio) {
+    this.clearFade(audio);
+    const timer = setInterval(() => {
+      if (!this.enabled || audio !== this.currentAudio) {
+        this.clearFade(audio);
+        return;
+      }
+      audio.volume = Math.min(this.targetVolume, audio.volume + 0.03);
+      if (audio.volume >= this.targetVolume) {
+        this.clearFade(audio);
+      }
+    }, 50);
+    this.fadeTimers.set(audio, timer);
+  }
+
+  fadeOutAndPause(audio) {
+    if (!audio) return;
+    this.clearFade(audio);
+    if (audio.paused && audio.volume === 0) return;
+    const timer = setInterval(() => {
+      audio.volume = Math.max(0, audio.volume - 0.04);
+      if (audio.volume <= 0.005) {
+        audio.volume = 0;
+        audio.pause();
+        this.clearFade(audio);
+      }
+    }, 45);
+    this.fadeTimers.set(audio, timer);
+  }
+}
+
+const bgm = new BgmManager();
+
+// ============================================================
 // セーブデータ（おもいで帳）
 // ============================================================
 const STORAGE_KEY = "hidamari_school_save_v1";
+
+const SCHOOL_NAME = "せいほう高校 ひだまり校舎";
 
 function loadSaveData() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const stamps = (parsed.stamps || [{ id: "welcome", icon: "🌸", label: `${SCHOOL_NAME}へようこそ` }]).map((s) =>
+        s.id === "welcome" ? { ...s, label: `${SCHOOL_NAME}へようこそ` } : s
+      );
       return {
-        stamps: parsed.stamps || [{ id: "welcome", icon: "🌸", label: "ひだまり学園へようこそ" }],
+        stamps,
         diary: parsed.diary || [],
         boardNotes: parsed.boardNotes || [],
+        readBooks: parsed.readBooks || [],
         stars: parsed.stars || 2
       };
     }
   } catch (_) {}
   return {
-    stamps: [{ id: "welcome", icon: "🌸", label: "ひだまり学園へようこそ" }],
+    stamps: [{ id: "welcome", icon: "🌸", label: `${SCHOOL_NAME}へようこそ` }],
     diary: [],
     boardNotes: [],
+    readBooks: [],
     stars: 2
   };
 }
@@ -247,9 +382,13 @@ sunLight.shadow.bias = -0.0004;
 sunLight.shadow.normalBias = 0.03;
 scene.add(sunLight);
 
-// 2つのジオラマエリア（教室・桜の校庭）を構築
+// 3つのジオラマエリア（教室・図書室・桜の校庭）を構築
 const classroom = buildClassroomDiorama();
 scene.add(classroom.root);
+
+const library = buildLibraryDiorama();
+library.root.visible = false;
+scene.add(library.root);
 
 const schoolyard = buildSchoolyardDiorama();
 schoolyard.root.visible = false;
@@ -280,14 +419,43 @@ mySeatLabelEl.innerHTML = `<span>🎒 じぶんの席</span>`;
 labelLayer.appendChild(mySeatLabelEl);
 
 const entranceLabelEl = document.createElement("div");
-entranceLabelEl.className = "char-label interactive";
+entranceLabelEl.className = "char-label portal-label";
 entranceLabelEl.innerHTML = `<span>🏫 昇降口（1くみへ）</span>`;
+entranceLabelEl.addEventListener("click", () => switchArea("classroom", { x: -3.0, z: -4.45 }));
 labelLayer.appendChild(entranceLabelEl);
 
 const gymLabelEl = document.createElement("div");
 gymLabelEl.className = "char-label";
 gymLabelEl.innerHTML = `<span>🏀 たいいくかん</span>`;
 labelLayer.appendChild(gymLabelEl);
+
+const hallYardLabelEl = document.createElement("div");
+hallYardLabelEl.className = "char-label portal-label";
+hallYardLabelEl.innerHTML = `<span>← 🌸 校庭へ</span>`;
+hallYardLabelEl.addEventListener("click", () => switchArea("schoolyard"));
+labelLayer.appendChild(hallYardLabelEl);
+
+const hallLibLabelEl = document.createElement("div");
+hallLibLabelEl.className = "char-label portal-label";
+hallLibLabelEl.innerHTML = `<span>📚 としょしつへ →</span>`;
+hallLibLabelEl.addEventListener("click", () => switchArea("library"));
+labelLayer.appendChild(hallLibLabelEl);
+
+const libExitLabelEl = document.createElement("div");
+libExitLabelEl.className = "char-label portal-label";
+libExitLabelEl.innerHTML = `<span>← 🚪 ろうかへ</span>`;
+libExitLabelEl.addEventListener("click", () => switchArea("classroom", { x: 3.0, z: -4.45 }));
+labelLayer.appendChild(libExitLabelEl);
+
+const libCounterLabelEl = document.createElement("div");
+libCounterLabelEl.className = "char-label interactive";
+libCounterLabelEl.innerHTML = `<span>📋 図書カード</span>`;
+labelLayer.appendChild(libCounterLabelEl);
+
+const libSofaLabelEl = document.createElement("div");
+libSofaLabelEl.className = "char-label";
+libSofaLabelEl.innerHTML = `<span>🛋️ 読書ソファ</span>`;
+labelLayer.appendChild(libSofaLabelEl);
 
 // ============================================================
 // 主人公＆NPCキャラクター配置
@@ -337,8 +505,9 @@ NPC_PROFILES.forEach((profile, index) => {
 // ============================================================
 // 状態管理 & エリア切り替え
 // ============================================================
-let currentArea = "classroom"; // "classroom" | "schoolyard"
+let currentArea = "classroom"; // "classroom" | "library" | "schoolyard"
 let isTransitioning = false;
+let portalCooldown = 0;
 let currentTime = "morning";
 let walkPath = [];
 let pendingAction = null;
@@ -351,7 +520,9 @@ let goalsScored = 0;
 const keysPressed = new Set();
 
 function activeEnv() {
-  return currentArea === "classroom" ? classroom : schoolyard;
+  if (currentArea === "library") return library;
+  if (currentArea === "schoolyard") return schoolyard;
+  return classroom;
 }
 
 function getClickableTargets() {
@@ -379,6 +550,7 @@ const dialogueChoicesEl = document.getElementById("dialogue-choices");
 const lessonModalEl = document.getElementById("lesson-modal");
 const diaryModalEl = document.getElementById("diary-modal");
 const boardModalEl = document.getElementById("board-modal");
+const bookModalEl = document.getElementById("book-modal");
 const helpModalEl = document.getElementById("help-modal");
 const toastEl = document.getElementById("toast");
 
@@ -424,6 +596,7 @@ function switchArea(targetArea, customSpawn = null) {
   setTimeout(() => {
     currentArea = targetArea;
     classroom.root.visible = targetArea === "classroom";
+    library.root.visible = targetArea === "library";
     schoolyard.root.visible = targetArea === "schoolyard";
 
     if (targetArea === "schoolyard") {
@@ -437,7 +610,6 @@ function switchArea(targetArea, customSpawn = null) {
       player.root.position.set(sp.x, 0.04, sp.z);
       player.root.rotation.y = 0;
 
-      // NPCを校庭ポジションへ移動
       npcs.forEach((npc, idx) => {
         const yp = npc.profile.yardPosition || { x: -2 + idx * 2, z: 2.2 };
         npc.char3d.root.position.set(yp.x, 0.04, yp.z);
@@ -445,7 +617,7 @@ function switchArea(targetArea, customSpawn = null) {
         npc.waitTimer = 1.8 + idx * 1.2;
       });
 
-      badgeTitleEl.textContent = "桜の校庭・たいいくかん";
+      badgeTitleEl.textContent = `${SCHOOL_NAME}・桜の校庭`;
       gentleTipEl.textContent = "桜が満開の校庭だよ！サッカーボールを蹴ったり、花だんに水をあげたりしてみよう。";
       controlsHintEl.innerHTML = `
         <span>⚽ ボール：シュート</span>
@@ -454,6 +626,33 @@ function switchArea(targetArea, customSpawn = null) {
         <span>🏫 昇降口：教室へもどる</span>
       `;
       awardStamp({ id: "visit_schoolyard", icon: "🌸", label: "桜の校庭・体育館に出た" });
+    } else if (targetArea === "library") {
+      camera.position.set(0.4, 8.2, 11.4);
+      controls.target.set(0, 1.0, -0.35);
+      controls.minDistance = 5.5;
+      controls.maxDistance = 21.0;
+
+      // 出口の自動ワープマットから少し内側に入った位置に配置
+      const sp = customSpawn || { x: -3.25, z: 1.75 };
+      player.root.position.set(sp.x, 0.04, sp.z);
+      player.root.rotation.y = Math.PI * 0.5;
+
+      npcs.forEach((npc, idx) => {
+        const lp = npc.profile.libraryPosition || { x: -1 + idx * 1.4, z: -1.8 };
+        npc.char3d.root.position.set(lp.x, 0.04, lp.z);
+        npc.walkPath = [];
+        npc.waitTimer = 1.8 + idx * 1.2;
+      });
+
+      badgeTitleEl.textContent = `${SCHOOL_NAME}・としょしつ`;
+      gentleTipEl.textContent = "しずかな図書室だよ。奥の本棚をクリックすると、物語や図鑑を実際にめくって読めるよ！";
+      controlsHintEl.innerHTML = `
+        <span>📚 本棚クリック：本を読む</span>
+        <span>📋 カウンター：図書カード</span>
+        <span>🛋️ ソファ・机：すわる</span>
+        <span>🚪 左のドア：廊下へもどる</span>
+      `;
+      awardStamp({ id: "visit_library", icon: "📚", label: "としょしつに入った" });
     } else {
       camera.position.set(0.6, 8.6, 11.8);
       controls.target.set(0, 1.0, -0.5);
@@ -472,7 +671,7 @@ function switchArea(targetArea, customSpawn = null) {
         npc.waitTimer = 1.5 + idx * 1.3;
       });
 
-      badgeTitleEl.textContent = wasInHallway ? "ひだまり学園 ろうか" : "ひだまり学園 1くみ";
+      badgeTitleEl.textContent = wasInHallway ? `${SCHOOL_NAME}・ろうか` : `${SCHOOL_NAME}・1くみ`;
       gentleTipEl.textContent = TIME_SETTINGS[currentTime].tip;
       controlsHintEl.innerHTML = `
         <span>🖱️ ゆかクリック / WASD：あるく</span>
@@ -491,6 +690,7 @@ function switchArea(targetArea, customSpawn = null) {
     setTimeout(() => {
       areaFadeEl.classList.remove("visible");
       isTransitioning = false;
+      portalCooldown = 1.4;
     }, 120);
   }, 280);
 }
@@ -518,6 +718,7 @@ function setTimeOfDay(timeKey) {
   sunLight.position.set(...cfg.sunPos);
 
   classroom.updateClockForTime(timeKey);
+  library.updateClockForTime(timeKey);
   schoolyard.updateClockForTime(timeKey);
   timeSubtitleEl.textContent = cfg.label;
   if (currentArea === "classroom") {
@@ -527,6 +728,8 @@ function setTimeOfDay(timeKey) {
   document.querySelectorAll(".time-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.time === timeKey);
   });
+
+  bgm.setTime(timeKey);
 
   if (timeKey === "sunset") {
     awardStamp({ id: "sunset_view", icon: "🌇", label: "夕焼けの学校を見た" });
@@ -592,7 +795,7 @@ function computeWalkPath(startX, startZ, goalX, goalZ, options = {}) {
     return [new THREE.Vector3(clampedGoalX, 0.04, clampedGoalZ)];
   }
 
-  const step = currentArea === "classroom" ? 0.22 : 0.34;
+  const step = currentArea === "schoolyard" ? 0.34 : 0.22;
   const minX = env.bounds.minX;
   const minZ = env.bounds.minZ;
   const cols = Math.floor((env.bounds.maxX - minX) / step) + 1;
@@ -879,6 +1082,144 @@ boardNoteInputEl.addEventListener("keydown", (e) => {
 });
 
 // ============================================================
+// 図書室の本棚・読書モーダル & 図書カード
+// ============================================================
+const bookModalTitleEl = document.getElementById("book-modal-title");
+const bookModalSubEl = document.getElementById("book-modal-sub");
+const bookListViewEl = document.getElementById("book-list-view");
+const bookReaderViewEl = document.getElementById("book-reader-view");
+const bookListGridEl = document.getElementById("book-list-grid");
+const libraryCardSummaryEl = document.getElementById("library-card-summary");
+const readerBookIconEl = document.getElementById("reader-book-icon");
+const readerBookTitleEl = document.getElementById("reader-book-title");
+const readerBookAuthorEl = document.getElementById("reader-book-author");
+const readerPageNumEl = document.getElementById("reader-page-num");
+const readerPageTextEl = document.getElementById("reader-page-text");
+const btnBookPrev = document.getElementById("btn-book-prev");
+const btnBookNext = document.getElementById("btn-book-next");
+
+let activeShelfMode = "story"; // "story" | "science" | "world" | "all"
+let activeBook = null;
+let activePageIdx = 0;
+
+function openBookshelfModal(shelfMode = "story") {
+  activeShelfMode = shelfMode;
+  activeBook = null;
+  closeDialogue();
+  sound.playPageTurn();
+
+  bookListViewEl.classList.remove("hidden");
+  bookReaderViewEl.classList.add("hidden");
+
+  if (shelfMode === "all") {
+    bookModalTitleEl.textContent = `📋 ${SCHOOL_NAME} 図書カード（全ジャンル）`;
+    bookModalSubEl.textContent = "これまで読んだ本の記録と、図書室にあるすべての本が見られます。";
+  } else {
+    const shelf = BOOK_SHELVES[shelfMode] || BOOK_SHELVES.story;
+    bookModalTitleEl.textContent = shelf.title;
+    bookModalSubEl.textContent = shelf.subtitle;
+  }
+
+  renderBookList();
+  bookModalEl.classList.remove("hidden");
+}
+
+function renderBookList() {
+  const books =
+    activeShelfMode === "all"
+      ? getAllBooks()
+      : (BOOK_SHELVES[activeShelfMode] || BOOK_SHELVES.story).books;
+
+  const allCount = getAllBooks().length;
+  const readSet = new Set(saveData.readBooks || []);
+
+  bookListGridEl.innerHTML = "";
+  books.forEach((book) => {
+    const isRead = readSet.has(book.id);
+    const btn = document.createElement("button");
+    btn.className = `book-item-btn${isRead ? " read" : ""}`;
+    btn.innerHTML = `
+      <div class="book-item-top">
+        <span class="book-item-icon">${book.icon}</span>
+        ${isRead ? '<span class="book-read-badge">✓ よんだよ</span>' : ""}
+      </div>
+      <div class="book-item-title">${escapeHtml(book.title)}</div>
+      <div class="book-item-author">${escapeHtml(book.author)}（全${book.pages.length}ページ）</div>
+    `;
+    btn.addEventListener("click", () => openBookReader(book));
+    bookListGridEl.appendChild(btn);
+  });
+
+  libraryCardSummaryEl.textContent = `📋 図書カード：これまでに ${readSet.size} / ${allCount} 冊よんだよ！`;
+}
+
+function openBookReader(book) {
+  activeBook = book;
+  activePageIdx = 0;
+  sound.playPageTurn();
+  bookListViewEl.classList.add("hidden");
+  bookReaderViewEl.classList.remove("hidden");
+  renderBookPage();
+}
+
+function renderBookPage() {
+  if (!activeBook) return;
+  const total = activeBook.pages.length;
+  readerBookIconEl.textContent = activeBook.icon;
+  readerBookTitleEl.textContent = activeBook.title;
+  readerBookAuthorEl.textContent = activeBook.author;
+  readerPageNumEl.textContent = `${activePageIdx + 1} / ${total} ページ`;
+  readerPageTextEl.textContent = activeBook.pages[activePageIdx];
+
+  btnBookPrev.disabled = activePageIdx === 0;
+  btnBookPrev.style.opacity = activePageIdx === 0 ? "0.45" : "1";
+  btnBookNext.textContent = activePageIdx < total - 1 ? "つぎのページ ▶" : "読みおわった！ 🌸";
+}
+
+btnBookPrev.addEventListener("click", () => {
+  if (!activeBook || activePageIdx <= 0) return;
+  activePageIdx -= 1;
+  sound.playPageTurn();
+  renderBookPage();
+});
+
+btnBookNext.addEventListener("click", () => {
+  if (!activeBook) return;
+  if (activePageIdx < activeBook.pages.length - 1) {
+    activePageIdx += 1;
+    sound.playPageTurn();
+    renderBookPage();
+  } else {
+    // 読了記録＆図書カードハンコ！
+    if (!saveData.readBooks) saveData.readBooks = [];
+    if (!saveData.readBooks.includes(activeBook.id)) {
+      saveData.readBooks.push(activeBook.id);
+      writeSaveData(saveData);
+    }
+    sound.playCorrect();
+    showToast(`📖 『${activeBook.title}』を読みおわったよ！図書カードに記録しました`);
+    awardStamp({ id: "read_first_book", icon: "📖", label: "図書室で本を1冊よんだ" });
+    if (saveData.readBooks.length >= 3) {
+      awardStamp({ id: "book_master", icon: "🏆", label: "本を3冊よんだ読書博士" });
+    }
+    bookReaderViewEl.classList.add("hidden");
+    bookListViewEl.classList.remove("hidden");
+    renderBookList();
+  }
+});
+
+document.getElementById("btn-book-back-list").addEventListener("click", () => {
+  sound.playPageTurn();
+  bookReaderViewEl.classList.add("hidden");
+  bookListViewEl.classList.remove("hidden");
+  renderBookList();
+});
+
+document.getElementById("btn-book-close").addEventListener("click", () => {
+  bookModalEl.classList.add("hidden");
+});
+
+// ============================================================
 // クリック／タップ操作
 // ============================================================
 const raycaster = new THREE.Raycaster();
@@ -902,7 +1243,16 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   const hits = raycaster.intersectObjects(getClickableTargets(), false);
   if (hits.length === 0) return;
 
-  const first = hits[0];
+  // 廊下側にいるときは教室側の掲示板・黒板・黒板消しに壁越しクリックが吸われないように除外
+  const inHallwayNow = currentArea === "classroom" && player.root.position.z < classroom.hallwayThresholdZ;
+  const first = hits.find((h) => {
+    if (!inHallwayNow) return true;
+    const t = h.object.userData && h.object.userData.interactType;
+    if (t === "board" || t === "eraser" || t === "myDesk") return false;
+    if (h.object.name === "blackboard_interactive") return false;
+    return true;
+  });
+  if (!first) return;
   const ud = first.object.userData || {};
 
   // 廊下から桜の校庭へ！
@@ -911,9 +1261,62 @@ renderer.domElement.addEventListener("pointerup", (e) => {
     return;
   }
 
+  // 廊下右端から図書室へ！
+  if (ud.interactType === "goLibrary") {
+    switchArea("library");
+    return;
+  }
+
+  // 図書室から1くみの廊下右端へ戻る！
+  if (ud.interactType === "goClassroomFromLibrary") {
+    switchArea("classroom", { x: 3.0, z: -4.45 });
+    return;
+  }
+
+  // 図書室の本棚・図書カウンター
+  if (ud.interactType === "bookshelf") {
+    openBookshelfModal(ud.shelfId);
+    return;
+  }
+
+  if (ud.interactType === "libraryCounter") {
+    openBookshelfModal("all");
+    return;
+  }
+
+  // 図書室の読書テーブル席／読書ソファに座る
+  if (ud.interactType === "libraryDeskSeat" || ud.interactType === "librarySofa") {
+    if (isSitting) {
+      standUpFromSeat();
+      return;
+    }
+    const isSofa = ud.interactType === "librarySofa";
+    const seat = isSofa ? library.sofaSeat : library.deskSeat;
+    const msg = isSofa
+      ? "🛋️ ふかふかの読書ソファにすわったよ！（歩くか Space で立てます）"
+      : "📖 読書テーブルにすわったよ！（歩くか Space で立てます）";
+    const stamp = isSofa
+      ? { id: "sit_lib_sofa", icon: "🛋️", label: "図書室のソファでくつろいだ" }
+      : { id: "sit_lib_desk", icon: "📖", label: "図書室の机で読書した" };
+    if (player.root.position.distanceTo(seat.approachPos) <= 1.5) {
+      sitAt(seat, msg, stamp);
+    } else {
+      const path = computeWalkPath(player.root.position.x, player.root.position.z, seat.approachPos.x, seat.approachPos.z, { ignorePlayer: true });
+      if (path && path.length > 0) {
+        walkPath = path;
+        pendingAction = { type: ud.interactType };
+        showWalkMarker(seat.approachPos.x, seat.approachPos.z);
+        sound.playTap();
+      } else {
+        sitAt(seat, msg, stamp);
+      }
+    }
+    return;
+  }
+
   // 校庭の昇降口から1くみの廊下へ戻る！
   if (ud.interactType === "goClassroom") {
-    switchArea("classroom", { x: -3.7, z: -4.45 });
+    switchArea("classroom", { x: -3.0, z: -4.45 });
     return;
   }
 
@@ -1054,6 +1457,9 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   }
 
   if (ud.interactType === "board") {
+    if (currentArea === "classroom" && player.root.position.z < classroom.hallwayThresholdZ) {
+      return;
+    }
     openBoardModal(ud.boardId);
     return;
   }
@@ -1149,8 +1555,28 @@ function executeNearbyAction(action) {
     });
   } else if (action.type === "goSchoolyard") {
     switchArea("schoolyard");
+  } else if (action.type === "goLibrary") {
+    switchArea("library");
+  } else if (action.type === "goClassroomFromLibrary") {
+    switchArea("classroom", { x: 3.0, z: -4.45 });
   } else if (action.type === "goClassroom") {
-    switchArea("classroom", { x: -3.7, z: -4.45 });
+    switchArea("classroom", { x: -3.0, z: -4.45 });
+  } else if (action.type === "bookshelf") {
+    openBookshelfModal(action.id);
+  } else if (action.type === "libraryCounter") {
+    openBookshelfModal("all");
+  } else if (action.type === "libraryDeskSeat") {
+    sitAt(library.deskSeat, "📖 読書テーブルにすわったよ！（歩くか Space で立てます）", {
+      id: "sit_lib_desk",
+      icon: "📖",
+      label: "図書室の机で読書した"
+    });
+  } else if (action.type === "librarySofa") {
+    sitAt(library.sofaSeat, "🛋️ ふかふかの読書ソファにすわったよ！（歩くか Space で立てます）", {
+      id: "sit_lib_sofa",
+      icon: "🛋️",
+      label: "図書室のソファでくつろいだ"
+    });
   } else if (action.type === "flowerBed") {
     performWaterFlowers();
   } else if (action.type === "gym") {
@@ -1197,6 +1623,8 @@ function openDialogue(npc) {
   const lines =
     currentArea === "schoolyard" && npc.profile.yardDialogues
       ? npc.profile.yardDialogues
+      : currentArea === "library" && npc.profile.libraryDialogues
+      ? npc.profile.libraryDialogues
       : npc.profile.dialogues[currentTime] || npc.profile.dialogues.morning;
   const line = lines[npc.dialogueIndex % lines.length];
   npc.dialogueIndex = (npc.dialogueIndex + 1) % lines.length;
@@ -1502,6 +1930,7 @@ function saveDiaryNote() {
 const btnSound = document.getElementById("btn-sound");
 btnSound.addEventListener("click", () => {
   sound.enabled = !sound.enabled;
+  bgm.setEnabled(sound.enabled);
   btnSound.textContent = sound.enabled ? "🔊" : "🔇";
   if (sound.enabled) sound.playTap();
 });
@@ -1518,6 +1947,7 @@ function isAnyModalOpen() {
     !lessonModalEl.classList.contains("hidden") ||
     !diaryModalEl.classList.contains("hidden") ||
     !boardModalEl.classList.contains("hidden") ||
+    !bookModalEl.classList.contains("hidden") ||
     !helpModalEl.classList.contains("hidden")
   );
 }
@@ -1526,6 +1956,7 @@ function closeAllModals() {
   lessonModalEl.classList.add("hidden");
   diaryModalEl.classList.add("hidden");
   boardModalEl.classList.add("hidden");
+  bookModalEl.classList.add("hidden");
   helpModalEl.classList.add("hidden");
 }
 
@@ -1592,6 +2023,8 @@ function updateNpcsAI(dt, elapsed) {
         const spots =
           currentArea === "schoolyard"
             ? npc.profile.yardWanderSpots || [npc.profile.yardPosition]
+            : currentArea === "library"
+            ? npc.profile.libraryWanderSpots || [npc.profile.libraryPosition]
             : npc.profile.wanderSpots || [npc.profile.position];
         const spot = spots[Math.floor(Math.random() * spots.length)];
         const gx = spot.x + (Math.random() - 0.5) * 0.5;
@@ -1647,6 +2080,11 @@ function updateLabels() {
   }
   projectToScreen(new THREE.Vector3(-0.3, 2.3, -1.2), entranceLabelEl, show && currentArea === "schoolyard");
   projectToScreen(new THREE.Vector3(6.65, 3.6, -0.5), gymLabelEl, show && currentArea === "schoolyard");
+  projectToScreen(new THREE.Vector3(-4.2, 2.15, -4.45), hallYardLabelEl, show && currentArea === "classroom");
+  projectToScreen(new THREE.Vector3(4.2, 2.15, -4.45), hallLibLabelEl, show && currentArea === "classroom");
+  projectToScreen(new THREE.Vector3(-4.5, 2.35, 1.75), libExitLabelEl, show && currentArea === "library");
+  projectToScreen(new THREE.Vector3(-4.15, 1.75, -1.25), libCounterLabelEl, show && currentArea === "library");
+  projectToScreen(library.sofaSeat.labelPos, libSofaLabelEl, show && currentArea === "library" && !isSitting);
 }
 
 function detectNearbyAction() {
@@ -1657,7 +2095,14 @@ function detectNearbyAction() {
   let best = null;
   let bestDist = 1.75;
 
+  const playerInHallway =
+    currentArea === "classroom" && player.root.position.z < classroom.hallwayThresholdZ;
+
   for (const npc of npcs) {
+    if (currentArea === "classroom") {
+      const npcInHallway = npc.char3d.root.position.z < classroom.hallwayThresholdZ;
+      if (playerInHallway !== npcInHallway) continue;
+    }
     const d = player.root.position.distanceTo(npc.char3d.root.position);
     if (d < bestDist) {
       bestDist = d;
@@ -1683,6 +2128,10 @@ function detectNearbyAction() {
   }
 
   for (const prop of activeEnv().interactiveProps) {
+    // 廊下側からは教室内の掲示板・黒板消し・机に壁越しで反応しないようにする
+    if (playerInHallway && (prop.type === "board" || prop.type === "eraser" || prop.type === "myDesk")) {
+      continue;
+    }
     const d = Math.hypot(
       player.root.position.x - prop.position.x,
       player.root.position.z - prop.position.z
@@ -1711,8 +2160,20 @@ function detectNearbyAction() {
         best = { type: "myDesk", icon: "🪑", label: prop.label };
       } else if (prop.type === "goSchoolyard") {
         best = { type: "goSchoolyard", icon: "🌸", label: prop.label };
+      } else if (prop.type === "goLibrary") {
+        best = { type: "goLibrary", icon: "📚", label: prop.label };
+      } else if (prop.type === "goClassroomFromLibrary") {
+        best = { type: "goClassroomFromLibrary", icon: "🚪", label: prop.label };
       } else if (prop.type === "goClassroom") {
         best = { type: "goClassroom", icon: "🏫", label: prop.label };
+      } else if (prop.type === "bookshelf") {
+        best = { type: "bookshelf", id: prop.id, icon: "📖", label: prop.label };
+      } else if (prop.type === "libraryCounter") {
+        best = { type: "libraryCounter", icon: "📋", label: prop.label };
+      } else if (prop.type === "libraryDeskSeat") {
+        best = { type: "libraryDeskSeat", icon: "📖", label: prop.label };
+      } else if (prop.type === "librarySofa") {
+        best = { type: "librarySofa", icon: "🛋️", label: prop.label };
       } else if (prop.type === "flowerBed") {
         best = { type: "flowerBed", icon: "🌷", label: prop.label };
       } else if (prop.type === "yardBench") {
@@ -1809,20 +2270,31 @@ function animate() {
     }
   }
 
-  // エリア固有の更新
+  // エリア固有の更新 & ポータル自動移動（歩いて端のマットに乗ると自動で部屋を移動！）
+  if (portalCooldown > 0) portalCooldown = Math.max(0, portalCooldown - dt);
+
   if (currentArea === "classroom") {
     const inHallway = player.root.position.z < classroom.hallwayThresholdZ;
     if (inHallway !== wasInHallway) {
       wasInHallway = inHallway;
       if (inHallway) {
-        badgeTitleEl.textContent = "ひだまり学園 ろうか";
+        badgeTitleEl.textContent = `${SCHOOL_NAME}・ろうか`;
         awardStamp({ id: "walk_hallway", icon: "🌸", label: "ろうかをおさんぽ" });
       } else {
-        badgeTitleEl.textContent = "ひだまり学園 1くみ";
+        badgeTitleEl.textContent = `${SCHOOL_NAME}・1くみ`;
       }
     }
     const desiredTargetZ = inHallway ? -2.2 : -0.4;
     controls.target.z = THREE.MathUtils.lerp(controls.target.z, desiredTargetZ, dt * 2.2);
+
+    // 廊下の右端・左端に歩いて入ったら自動で図書室／校庭へ移動！
+    if (inHallway && portalCooldown <= 0 && !isTransitioning && !isAnyModalOpen()) {
+      if (player.root.position.x > 3.75) {
+        switchArea("library");
+      } else if (player.root.position.x < -3.75) {
+        switchArea("schoolyard");
+      }
+    }
 
     classroom.updateDoors(dt);
     classroom.updateEraser(dt);
@@ -1834,7 +2306,39 @@ function animate() {
       posAttr.setY(i, y);
     }
     posAttr.needsUpdate = true;
+  } else if (currentArea === "library") {
+    // 図書室の左ドアマットに歩いて乗ったら自動で廊下へ戻る
+    if (
+      portalCooldown <= 0 &&
+      !isTransitioning &&
+      !isAnyModalOpen() &&
+      !isSitting &&
+      player.root.position.x < -3.9 &&
+      Math.abs(player.root.position.z - 1.75) < 0.85
+    ) {
+      switchArea("classroom", { x: 3.0, z: -4.45 });
+    }
+
+    const posAttr = library.dustParticles.geometry.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      let y = posAttr.getY(i) + Math.sin(elapsed * 0.7 + i) * 0.0012;
+      if (y > 3.1) y = 0.6;
+      posAttr.setY(i, y);
+    }
+    posAttr.needsUpdate = true;
   } else {
+    // 校庭の昇降口に歩いて入ったら自動で廊下へ戻る
+    if (
+      portalCooldown <= 0 &&
+      !isTransitioning &&
+      !isAnyModalOpen() &&
+      !isSitting &&
+      Math.abs(player.root.position.x - -0.3) < 0.9 &&
+      player.root.position.z < -0.78
+    ) {
+      switchArea("classroom", { x: -3.0, z: -4.45 });
+    }
+
     schoolyard.update(dt, elapsed, isSitting ? null : player.root.position, handleGoalScored);
   }
 
