@@ -405,13 +405,20 @@ export function createChibiCharacter(appearance, id = "char") {
     headGroup.add(bridge);
   }
 
-  // 足元のやわらかい接地影リング
+  // 足元のやわらかい接地影リング（深度バッファと競合しない設定）
   const shadowDisc = new THREE.Mesh(
     new THREE.CircleGeometry(0.28, 20),
-    new THREE.MeshBasicMaterial({ color: 0x5c4028, transparent: true, opacity: 0.18 })
+    new THREE.MeshBasicMaterial({
+      color: 0x5c4028,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1
+    })
   );
   shadowDisc.rotation.x = -Math.PI / 2;
-  shadowDisc.position.y = 0.046;
+  shadowDisc.position.y = 0.015;
   root.add(shadowDisc);
 
   // アニメーション制御

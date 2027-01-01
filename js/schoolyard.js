@@ -96,6 +96,7 @@ function createGroundTexture() {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -151,6 +152,7 @@ function createSchoolClockTexture(hour = 9, minute = 0) {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -172,6 +174,7 @@ function createSoccerBallTexture() {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -315,21 +318,22 @@ export function buildSchoolyardDiorama() {
   const yardW = 18.0; // X: -9 ~ +9
   const yardD = 12.2; // Z: -6.1 ~ +6.1
 
-  // ---- 1. 丸みのある木製ジオラマ台座 ----
+  // ---- 1. 丸みのある木製ジオラマ台座（地面 y=0.04 より確実に下へ配置してチラつき防止）----
   const baseOuter = new THREE.Mesh(
-    new THREE.BoxGeometry(yardW + 1.0, 0.48, yardD + 1.0),
+    new THREE.BoxGeometry(yardW + 1.0, 0.44, yardD + 1.0),
     mat(0xb88450, 0.8)
   );
-  baseOuter.position.set(0, -0.26, 0);
+  baseOuter.position.set(0, -0.3, 0);
   baseOuter.receiveShadow = true;
   baseOuter.castShadow = true;
   root.add(baseOuter);
 
   const baseRim = new THREE.Mesh(
-    new THREE.BoxGeometry(yardW + 0.74, 0.12, yardD + 0.74),
+    new THREE.BoxGeometry(yardW + 0.74, 0.1, yardD + 0.74),
     mat(0xd7a872, 0.8)
   );
-  baseRim.position.set(0, -0.02, 0);
+  // 上面 y = 0.015（地面の上面 y = 0.04 との重なりを完全解消）
+  baseRim.position.set(0, -0.035, 0);
   baseRim.receiveShadow = true;
   root.add(baseRim);
 
@@ -420,7 +424,7 @@ export function buildSchoolyardDiorama() {
     new THREE.BoxGeometry(1.1, 0.75, 0.14),
     new THREE.MeshStandardMaterial({ color: 0xe9f3f8, roughness: 0.2 })
   );
-  entranceGlass.position.set(0, 0.88, 1.74);
+  entranceGlass.position.set(0, 0.88, 1.76);
   building.add(entranceGlass);
 
   // 昇降口クリックヒットボックス（教室へ戻る）

@@ -204,7 +204,8 @@ const areaFadeEl = document.getElementById("area-fade");
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(TIME_SETTINGS.morning.bgHex);
 
-const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 140);
+// 深度バッファ精度を高く保つため near を 0.6 に設定（低性能GPUでのチラつき防止）
+const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.6, 120);
 camera.position.set(0.6, 8.6, 11.8);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -218,7 +219,7 @@ container.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.06;
+controls.dampingFactor = 0.11;
 controls.target.set(0, 1.0, -0.5);
 controls.minDistance = 5.5;
 controls.maxDistance = 30;
@@ -242,7 +243,8 @@ sunLight.shadow.camera.left = -14;
 sunLight.shadow.camera.right = 14;
 sunLight.shadow.camera.top = 14;
 sunLight.shadow.camera.bottom = -14;
-sunLight.shadow.bias = -0.0005;
+sunLight.shadow.bias = -0.0004;
+sunLight.shadow.normalBias = 0.03;
 scene.add(sunLight);
 
 // 2つのジオラマエリア（教室・桜の校庭）を構築
@@ -264,10 +266,11 @@ const sharedMarkerMat = new THREE.MeshBasicMaterial({
   color: 0x6fb293,
   transparent: true,
   opacity: 0,
-  side: THREE.DoubleSide
+  side: THREE.DoubleSide,
+  depthWrite: false
 });
 const sharedWalkMarker = new THREE.Mesh(sharedMarkerGeo, sharedMarkerMat);
-sharedWalkMarker.position.y = 0.055;
+sharedWalkMarker.position.y = 0.062;
 scene.add(sharedWalkMarker);
 
 // 場所ごとのさりげない目印ラベル

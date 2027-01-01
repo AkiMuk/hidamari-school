@@ -39,6 +39,7 @@ function createWoodFloorTexture() {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3.2, 2.2);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -65,6 +66,7 @@ function createHallwayFloorTexture() {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(5, 1.4);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -533,24 +535,25 @@ export function buildClassroomDiorama() {
   const hallwayD = 2.3; // 廊下 Z: -3.3 ~ -5.6
   const wallH = 3.5;
 
-  // ---- 1. ジオラマ木製台座（教室＋廊下を含む広めのベース）----
+  // ---- 1. ジオラマ木製台座（床の上面 y=0.04 より確実に下に配置してZ-fightingを防止）----
   const totalZ = roomD + hallwayD;
   const centerZ = (3.3 + (-3.3 - hallwayD)) / 2;
 
   const baseOuter = new THREE.Mesh(
-    new THREE.BoxGeometry(roomW + 1.0, 0.38, totalZ + 1.1),
+    new THREE.BoxGeometry(roomW + 1.0, 0.36, totalZ + 1.1),
     mat(0xb88450, 0.78)
   );
-  baseOuter.position.set(0, -0.22, centerZ);
+  baseOuter.position.set(0, -0.26, centerZ);
   baseOuter.receiveShadow = true;
   baseOuter.castShadow = true;
   root.add(baseOuter);
 
   const baseRim = new THREE.Mesh(
-    new THREE.BoxGeometry(roomW + 0.72, 0.12, totalZ + 0.82),
+    new THREE.BoxGeometry(roomW + 0.72, 0.1, totalZ + 0.82),
     mat(0xd7a872, 0.78)
   );
-  baseRim.position.set(0, -0.02, centerZ);
+  // 上面を y = 0.015 にして、床（上面 y = 0.04）との重なりを完全解消
+  baseRim.position.set(0, -0.035, centerZ);
   baseRim.receiveShadow = true;
   root.add(baseRim);
 
@@ -872,10 +875,10 @@ export function buildClassroomDiorama() {
 
   // 廊下左端の床に「校庭へ」の桜ピンクマット
   const exitMat = new THREE.Mesh(
-    new THREE.BoxGeometry(0.85, 0.03, 1.25),
+    new THREE.BoxGeometry(0.85, 0.024, 1.25),
     mat(0xf5c4d1, 0.85)
   );
-  exitMat.position.set(-roomW / 2 + 0.55, 0.045, -4.45);
+  exitMat.position.set(-roomW / 2 + 0.55, 0.054, -4.45);
   exitMat.userData = { interactType: "goSchoolyard" };
   root.add(exitMat);
   clickableObjects.push(exitMat);
