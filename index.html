@@ -45,8 +45,11 @@
 
     <div class="time-switcher" role="group" aria-label="場所の切り替え">
       <button class="area-btn active" data-area="classroom">🏫 1くみ</button>
+      <button class="area-btn" data-area="corridor">🚶 ろうか</button>
       <button class="area-btn" data-area="library">📚 としょしつ</button>
+      <button class="area-btn" data-area="nurse">🩹 保健室</button>
       <button class="area-btn" data-area="schoolyard">🌸 校庭</button>
+      <button class="area-btn" data-area="gym">🏀 体育館</button>
     </div>
 
     <div class="time-switcher" role="group" aria-label="時間帯の切り替え">
@@ -85,6 +88,48 @@
       <kbd>Space</kbd>
     </button>
   </div>
+
+  <!-- 体育館フリースロー ミニゲームHUD -->
+  <section id="freethrow-hud" class="freethrow-hud hidden" aria-live="polite">
+    <div class="ft-top-row">
+      <div class="ft-title">🏀 フリースロー チャレンジ</div>
+      <div class="ft-stats">
+        <span class="ft-pill" id="ft-shots-label">1 / 5 球目</span>
+        <span class="ft-pill score" id="ft-score-label">スコア: 0点</span>
+        <span class="ft-pill best" id="ft-best-label">ベスト: 0点</span>
+      </div>
+      <button id="btn-ft-exit" class="close-x" aria-label="終了してコートにもどる">✕</button>
+    </div>
+
+    <div id="ft-play-area">
+      <div class="ft-status-msg" id="ft-status-msg">
+        ゲージの真ん中（金色・緑色）を狙ってシュートしよう！
+      </div>
+      <div class="ft-gauge-wrap">
+        <div class="ft-gauge-track">
+          <div class="ft-zone-good"></div>
+          <div class="ft-zone-perfect"></div>
+          <div id="ft-cursor" class="ft-cursor"></div>
+        </div>
+        <div class="ft-zone-labels">
+          <span>よわい</span>
+          <span class="gold">★ スウィッシュ (+2)</span>
+          <span>つよい</span>
+        </div>
+      </div>
+      <div class="ft-controls-row">
+        <button id="btn-ft-shoot" class="pill-btn primary large">🏀 シュート！ (Space)</button>
+      </div>
+    </div>
+
+    <div id="ft-result-area" class="ft-result-area hidden">
+      <div class="ft-result-summary" id="ft-result-summary">おつかれさま！ 5球で 0点 だったよ！</div>
+      <div class="ft-controls-row">
+        <button id="btn-ft-retry" class="pill-btn primary">もう1回あそぶ 🏀</button>
+        <button id="btn-ft-done" class="pill-btn subtle">コートにもどる</button>
+      </div>
+    </div>
+  </section>
 
   <!-- 会話ボックス（画面下中央） -->
   <section id="dialogue-box" class="dialogue-box hidden" aria-live="polite">
@@ -376,6 +421,57 @@
       <div class="modal-footer">
         <button id="btn-customize-cancel" class="pill-btn subtle" type="button">キャンセル</button>
         <button id="btn-customize-save" class="pill-btn primary large" type="button">これでけってい ✨</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 保健室 視力検査ミニゲームモーダル -->
+  <div id="vision-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="vision-modal-title">
+    <div class="modal-card vision-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="vision-modal-title">👁️ 保健室 視力検査チャレンジ</h2>
+          <p class="modal-sub">ランドルト環（Cマーク）の「あいている向き」をえらんでね！（全4問）</p>
+        </div>
+        <button id="btn-vision-close" class="close-x" aria-label="とじる">✕</button>
+      </div>
+
+      <div id="vision-play-view">
+        <div class="quiz-progress-bar">
+          <span class="quiz-badge" id="vision-level-badge">ステップ 1 / 4（視力 0.5 相当）</span>
+          <span class="quiz-step" id="vision-score-badge">せいかい：0</span>
+        </div>
+
+        <div class="vision-chart-box">
+          <svg id="vision-landolt-svg" viewBox="0 0 100 100" class="vision-landolt-svg" aria-label="ランドルト環">
+            <path d="M 85 40 A 36 36 0 1 0 85 60" fill="none" stroke="#332820" stroke-width="15" stroke-linecap="butt" />
+          </svg>
+        </div>
+
+        <div class="vision-dir-grid">
+          <div></div>
+          <button class="pill-btn vision-dir-btn" data-dir="up">⬆️ うえ</button>
+          <div></div>
+          <button class="pill-btn vision-dir-btn" data-dir="left">⬅️ ひだり</button>
+          <div class="vision-center-dot">👁️</div>
+          <button class="pill-btn vision-dir-btn" data-dir="right">➡️ みぎ</button>
+          <div></div>
+          <button class="pill-btn vision-dir-btn" data-dir="down">⬇️ した</button>
+          <div></div>
+        </div>
+        <p id="vision-feedback" class="vision-feedback"></p>
+      </div>
+
+      <div id="vision-done-view" class="hidden">
+        <div class="done-banner">
+          <div class="done-emoji">👁️✨</div>
+          <h3 id="vision-done-title">視力検査 おつかれさま！</h3>
+          <p id="vision-done-msg"></p>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-vision-retry" class="pill-btn">もう1回チェック</button>
+          <button id="btn-vision-ok" class="pill-btn primary">保健室にもどる</button>
+        </div>
       </div>
     </div>
   </div>

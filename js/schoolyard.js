@@ -572,7 +572,7 @@ export function buildSchoolyardDiorama() {
   interactiveProps.push({
     type: "gym",
     id: "gym_entrance",
-    label: "体育館でフリースロー練習する",
+    label: "たいいくかんに入る",
     position: new THREE.Vector3(6.65, 0, 0.35)
   });
 

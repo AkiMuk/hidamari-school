@@ -1,8 +1,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildClassroomDiorama } from "./classroom.js";
+import { buildCorridorDiorama } from "./corridor.js";
 import { buildSchoolyardDiorama } from "./schoolyard.js";
 import { buildLibraryDiorama } from "./library.js";
+import { buildGymDiorama } from "./gym.js";
+import { buildNurseDiorama } from "./nurse.js";
 import { createChibiCharacter } from "./characters3d.js";
 import { CUSTOMIZE_OPTIONS, NPC_PROFILES, PLAYER_APPEARANCE, TIME_SETTINGS } from "../data/characters.js";
 import { GRADE_LABELS, LESSONS, SUBJECT_LABELS } from "../data/lessons.js";
@@ -64,6 +67,17 @@ class GentleSound {
   playKick() {
     this.tone(160, 0.12, "triangle", 0.12, 0);
     this.tone(110, 0.1, "sine", 0.08, 0.04);
+  }
+
+  playSwish() {
+    this.tone(659.25, 0.12, "triangle", 0.09, 0);
+    this.tone(880.0, 0.14, "triangle", 0.09, 0.07);
+    this.tone(1046.5, 0.24, "sine", 0.09, 0.15);
+  }
+
+  playRimClank() {
+    this.tone(190, 0.09, "square", 0.045, 0);
+    this.tone(145, 0.12, "triangle", 0.06, 0.06);
   }
 
   playWater() {
@@ -178,7 +192,7 @@ const BGM_TRACKS = {
 
 class BgmManager {
   constructor() {
-    this.targetVolume = 0.36;
+    this.targetVolume = 0.13;
     this.enabled = true;
     this.activeTimeKey = null;
     this.currentAudio = null;
@@ -262,7 +276,7 @@ class BgmManager {
         this.clearFade(audio);
         return;
       }
-      audio.volume = Math.min(this.targetVolume, audio.volume + 0.03);
+      audio.volume = Math.min(this.targetVolume, audio.volume + 0.012);
       if (audio.volume >= this.targetVolume) {
         this.clearFade(audio);
       }
@@ -275,7 +289,7 @@ class BgmManager {
     this.clearFade(audio);
     if (audio.paused && audio.volume === 0) return;
     const timer = setInterval(() => {
-      audio.volume = Math.max(0, audio.volume - 0.04);
+      audio.volume = Math.max(0, audio.volume - 0.015);
       if (audio.volume <= 0.005) {
         audio.volume = 0;
         audio.pause();
@@ -309,6 +323,7 @@ function loadSaveData() {
         boardNotes: parsed.boardNotes || [],
         readBooks: parsed.readBooks || [],
         playerAppearance: parsed.playerAppearance ? { ...PLAYER_APPEARANCE, ...parsed.playerAppearance } : { ...PLAYER_APPEARANCE },
+        freeThrowBest: parsed.freeThrowBest || 0,
         stars: parsed.stars || 2
       };
     }
@@ -319,6 +334,7 @@ function loadSaveData() {
     boardNotes: [],
     readBooks: [],
     playerAppearance: { ...PLAYER_APPEARANCE },
+    freeThrowBest: 0,
     stars: 2
   };
 }
@@ -384,17 +400,30 @@ sunLight.shadow.bias = -0.0004;
 sunLight.shadow.normalBias = 0.03;
 scene.add(sunLight);
 
-// 3つのジオラマエリア（教室・図書室・桜の校庭）を構築
+// 6つのジオラマエリア（教室・校舎廊下・図書室・保健室・桜の校庭・体育館）を構築
 const classroom = buildClassroomDiorama();
 scene.add(classroom.root);
+
+const corridor = buildCorridorDiorama();
+corridor.root.visible = false;
+scene.add(corridor.root);
 
 const library = buildLibraryDiorama();
 library.root.visible = false;
 scene.add(library.root);
 
+const nurse = buildNurseDiorama();
+nurse.root.visible = false;
+scene.add(nurse.root);
+
 const schoolyard = buildSchoolyardDiorama();
 schoolyard.root.visible = false;
 scene.add(schoolyard.root);
+
+const gym = buildGymDiorama();
+gym.root.visible = false;
+gym.updateScoreboard(0, saveData.freeThrowBest || 0);
+scene.add(gym.root);
 
 for (let i = 2; i < (saveData.stars || 2); i++) {
   classroom.addBlackboardStar();
@@ -424,13 +453,26 @@ labelLayer.appendChild(mySeatLabelEl);
 const entranceLabelEl = document.createElement("div");
 entranceLabelEl.className = "char-label portal-label";
 entranceLabelEl.innerHTML = `<span>🏫 昇降口（1くみへ）</span>`;
-entranceLabelEl.addEventListener("click", () => switchArea("classroom", { x: -3.0, z: -4.45 }));
+entranceLabelEl.addEventListener("click", () => switchArea("classroom", { x: -2.95, z: -4.45 }));
 labelLayer.appendChild(entranceLabelEl);
 
 const gymLabelEl = document.createElement("div");
-gymLabelEl.className = "char-label";
-gymLabelEl.innerHTML = `<span>🏀 たいいくかん</span>`;
+gymLabelEl.className = "char-label portal-label";
+gymLabelEl.innerHTML = `<span>🏀 たいいくかん（入る）</span>`;
+gymLabelEl.addEventListener("click", () => switchArea("gym"));
 labelLayer.appendChild(gymLabelEl);
+
+const gymExitLabelEl = document.createElement("div");
+gymExitLabelEl.className = "char-label portal-label";
+gymExitLabelEl.innerHTML = `<span>← 🌸 校庭へもどる</span>`;
+gymExitLabelEl.addEventListener("click", () => switchArea("schoolyard", { x: 6.3, z: 1.15 }));
+labelLayer.appendChild(gymExitLabelEl);
+
+const gymShootLabelEl = document.createElement("div");
+gymShootLabelEl.className = "char-label portal-label";
+gymShootLabelEl.innerHTML = `<span>🏀 フリースローであそぶ</span>`;
+gymShootLabelEl.addEventListener("click", () => startFreeThrowGame());
+labelLayer.appendChild(gymShootLabelEl);
 
 const hallYardLabelEl = document.createElement("div");
 hallYardLabelEl.className = "char-label portal-label";
@@ -440,14 +482,36 @@ labelLayer.appendChild(hallYardLabelEl);
 
 const hallLibLabelEl = document.createElement("div");
 hallLibLabelEl.className = "char-label portal-label";
-hallLibLabelEl.innerHTML = `<span>📚 としょしつへ →</span>`;
-hallLibLabelEl.addEventListener("click", () => switchArea("library"));
+hallLibLabelEl.innerHTML = `<span>🚪 各部屋のろうかへ →</span>`;
+hallLibLabelEl.addEventListener("click", () => switchArea("corridor", { x: -6.35, z: 0.45 }));
 labelLayer.appendChild(hallLibLabelEl);
+
+// 校舎廊下の左端（1くみへ戻る）ラベル
+const corridorBackLabelEl = document.createElement("div");
+corridorBackLabelEl.className = "char-label portal-label";
+corridorBackLabelEl.innerHTML = `<span>← 🏫 1くみへもどる</span>`;
+corridorBackLabelEl.addEventListener("click", () => switchArea("classroom", { x: 2.95, z: -4.45 }));
+labelLayer.appendChild(corridorBackLabelEl);
+
+// 校舎廊下の奥壁に並ぶ7部屋（図書室・保健室＋追加予定の5部屋）の浮遊ラベル
+const corridorRoomLabels = (corridor.corridorRooms || []).map((rm, idx) => {
+  const el = document.createElement("div");
+  el.className = rm.open ? "char-label portal-label" : "char-label";
+  el.innerHTML = `<span>${rm.shortLabel}</span>`;
+  if (rm.open) {
+    el.addEventListener("click", () => {
+      if (rm.id === "library") switchArea("library");
+      else if (rm.id === "nurse") switchArea("nurse");
+    });
+  }
+  labelLayer.appendChild(el);
+  return { room: rm, el, idx };
+});
 
 const libExitLabelEl = document.createElement("div");
 libExitLabelEl.className = "char-label portal-label";
 libExitLabelEl.innerHTML = `<span>← 🚪 ろうかへ</span>`;
-libExitLabelEl.addEventListener("click", () => switchArea("classroom", { x: 3.0, z: -4.45 }));
+libExitLabelEl.addEventListener("click", () => switchArea("corridor", { x: -6.45, z: -0.45 }));
 labelLayer.appendChild(libExitLabelEl);
 
 const libCounterLabelEl = document.createElement("div");
@@ -459,6 +523,29 @@ const libSofaLabelEl = document.createElement("div");
 libSofaLabelEl.className = "char-label";
 libSofaLabelEl.innerHTML = `<span>🛋️ 読書ソファ</span>`;
 labelLayer.appendChild(libSofaLabelEl);
+
+const nurseExitLabelEl = document.createElement("div");
+nurseExitLabelEl.className = "char-label portal-label";
+nurseExitLabelEl.innerHTML = `<span>🚪 ろうかへもどる</span>`;
+nurseExitLabelEl.addEventListener("click", () => switchArea("corridor", { x: -4.3, z: -0.45 }));
+labelLayer.appendChild(nurseExitLabelEl);
+
+const nurseVisionLabelEl = document.createElement("div");
+nurseVisionLabelEl.className = "char-label portal-label";
+nurseVisionLabelEl.innerHTML = `<span>👁️ 視力検査</span>`;
+nurseVisionLabelEl.addEventListener("click", () => openVisionModal());
+labelLayer.appendChild(nurseVisionLabelEl);
+
+const nurseScaleLabelEl = document.createElement("div");
+nurseScaleLabelEl.className = "char-label portal-label";
+nurseScaleLabelEl.innerHTML = `<span>📏 身長計</span>`;
+nurseScaleLabelEl.addEventListener("click", () => performHeightMeasure());
+labelLayer.appendChild(nurseScaleLabelEl);
+
+const nurseBedLabelEl = document.createElement("div");
+nurseBedLabelEl.className = "char-label";
+nurseBedLabelEl.innerHTML = `<span>🛏️ ベッド</span>`;
+labelLayer.appendChild(nurseBedLabelEl);
 
 // ============================================================
 // 主人公＆NPCキャラクター配置
@@ -504,6 +591,8 @@ NPC_PROFILES.forEach((profile, index) => {
     profile,
     char3d,
     labelEl,
+    hitMesh: null,
+    isActive: !profile.onlyInArea || profile.onlyInArea === "classroom",
     dialogueIndex: 0,
     targetRotY: profile.rotationY,
     walkPath: [],
@@ -511,6 +600,7 @@ NPC_PROFILES.forEach((profile, index) => {
     walkSpeed: 1.25 + (index % 2) * 0.2,
     isMoving: false
   };
+  char3d.root.visible = npcEntry.isActive;
   npcs.push(npcEntry);
 
   const hitMesh = new THREE.Mesh(
@@ -519,6 +609,7 @@ NPC_PROFILES.forEach((profile, index) => {
   );
   hitMesh.position.y = 0.85;
   hitMesh.userData = { interactType: "npc", npc: npcEntry };
+  npcEntry.hitMesh = hitMesh;
   char3d.root.add(hitMesh);
   npcHitMeshes.push(hitMesh);
 });
@@ -541,13 +632,17 @@ let goalsScored = 0;
 const keysPressed = new Set();
 
 function activeEnv() {
+  if (currentArea === "corridor") return corridor;
   if (currentArea === "library") return library;
+  if (currentArea === "nurse") return nurse;
   if (currentArea === "schoolyard") return schoolyard;
+  if (currentArea === "gym") return gym;
   return classroom;
 }
 
 function getClickableTargets() {
-  return [...activeEnv().clickableObjects, ...npcHitMeshes];
+  const activeNpcHits = npcs.filter((n) => n.isActive && n.hitMesh).map((n) => n.hitMesh);
+  return [...activeEnv().clickableObjects, ...activeNpcHits];
 }
 
 // UI要素
@@ -573,6 +668,7 @@ const diaryModalEl = document.getElementById("diary-modal");
 const boardModalEl = document.getElementById("board-modal");
 const bookModalEl = document.getElementById("book-modal");
 const customizeModalEl = document.getElementById("customize-modal");
+const visionModalEl = document.getElementById("vision-modal");
 const helpModalEl = document.getElementById("help-modal");
 const toastEl = document.getElementById("toast");
 
@@ -604,6 +700,7 @@ updateStampBadge();
 // 教室 ⇔ 桜の校庭・体育館 のフェード切り替え
 function switchArea(targetArea, customSpawn = null) {
   if (isTransitioning || targetArea === currentArea) return;
+  if (ftState.active) exitFreeThrowGame(false);
   isTransitioning = true;
   closeDialogue();
   closeAllModals();
@@ -618,8 +715,18 @@ function switchArea(targetArea, customSpawn = null) {
   setTimeout(() => {
     currentArea = targetArea;
     classroom.root.visible = targetArea === "classroom";
+    corridor.root.visible = targetArea === "corridor";
     library.root.visible = targetArea === "library";
+    nurse.root.visible = targetArea === "nurse";
     schoolyard.root.visible = targetArea === "schoolyard";
+    gym.root.visible = targetArea === "gym";
+
+    // エリア限定NPC（さとう先生など）の表示状態を更新
+    npcs.forEach((npc) => {
+      npc.isActive = !npc.profile.onlyInArea || npc.profile.onlyInArea === targetArea;
+      npc.char3d.root.visible = npc.isActive;
+      if (!npc.isActive) npc.labelEl.style.opacity = "0";
+    });
 
     if (targetArea === "schoolyard") {
       // 1枚目のイメージ画像風の美しい箱庭アングル
@@ -648,6 +755,33 @@ function switchArea(targetArea, customSpawn = null) {
         <span>🏫 昇降口：教室へもどる</span>
       `;
       awardStamp({ id: "visit_schoolyard", icon: "🌸", label: "桜の校庭・体育館に出た" });
+    } else if (targetArea === "corridor") {
+      const sp = customSpawn || { x: -6.35, z: 0.45 };
+      const initTargetX = THREE.MathUtils.clamp(sp.x * 0.45, -3.2, 3.2);
+      camera.position.set(initTargetX * 0.5, 8.9, 14.2);
+      controls.target.set(initTargetX, 1.0, -0.35);
+      controls.minDistance = 5.5;
+      controls.maxDistance = 26.0;
+
+      player.root.position.set(sp.x, 0.04, sp.z);
+      player.root.rotation.y = sp.x < -5.8 && sp.z > 0 ? Math.PI * 0.5 : 0;
+
+      npcs.forEach((npc, idx) => {
+        if (!npc.isActive) return;
+        const cp = npc.profile.corridorPosition || { x: -2 + idx * 2.2, z: 0.65 };
+        npc.char3d.root.position.set(cp.x, 0.04, cp.z);
+        npc.walkPath = [];
+        npc.waitTimer = 1.8 + idx * 1.2;
+      });
+
+      badgeTitleEl.textContent = `${SCHOOL_NAME}・校舎のろうか`;
+      gentleTipEl.textContent = "各部屋につながる校舎の廊下だよ！図書室・保健室に入れるほか、これからの部屋の入口も並んでいるよ。";
+      controlsHintEl.innerHTML = `
+        <span>📚 としょしつ / 🩹 保健室：歩いて入る</span>
+        <span>🚪 職員室・音楽室など：入口チェック</span>
+        <span>← 🏫 左のマット：1くみへもどる</span>
+      `;
+      awardStamp({ id: "visit_corridor", icon: "🚶", label: "校舎のろうかを歩いた" });
     } else if (targetArea === "library") {
       camera.position.set(0.4, 8.2, 11.4);
       controls.target.set(0, 1.0, -0.35);
@@ -675,16 +809,74 @@ function switchArea(targetArea, customSpawn = null) {
         <span>🚪 左のドア：廊下へもどる</span>
       `;
       awardStamp({ id: "visit_library", icon: "📚", label: "としょしつに入った" });
+    } else if (targetArea === "nurse") {
+      camera.position.set(0.2, 8.2, 11.4);
+      controls.target.set(0, 1.0, -0.35);
+      controls.minDistance = 5.5;
+      controls.maxDistance = 21.0;
+
+      const sp = customSpawn || { x: -1.9, z: -1.65 };
+      player.root.position.set(sp.x, 0.04, sp.z);
+      player.root.rotation.y = 0;
+
+      npcs.forEach((npc, idx) => {
+        if (!npc.isActive) return;
+        const np = npc.profile.nursePosition || { x: -1 + idx * 0.9, z: 0.6 };
+        npc.char3d.root.position.set(np.x, 0.04, np.z);
+        npc.walkPath = [];
+        npc.waitTimer = 1.6 + idx * 1.1;
+      });
+
+      badgeTitleEl.textContent = `${SCHOOL_NAME}・ほけんしつ`;
+      gentleTipEl.textContent = "あたたかい保健室だよ！視力検査や身長計で測ったり、カーテンを開け閉めしたりしてみよう。";
+      controlsHintEl.innerHTML = `
+        <span>👁️ 視力表：視力検査</span>
+        <span>📏 身長計：身長をはかる</span>
+        <span>🛏️ ベッド・スツール：すわる</span>
+        <span>🪟 カーテン：開けしめ</span>
+      `;
+      awardStamp({ id: "visit_nurse", icon: "🩹", label: "ほけんしつに入った" });
+    } else if (targetArea === "gym") {
+      camera.position.set(0.2, 9.2, 13.0);
+      controls.target.set(0.2, 1.1, -0.2);
+      controls.minDistance = 6.0;
+      controls.maxDistance = 24.0;
+
+      const sp = customSpawn || { x: -3.9, z: 2.35 };
+      player.root.position.set(sp.x, 0.04, sp.z);
+      player.root.rotation.y = Math.PI * 0.5;
+
+      npcs.forEach((npc, idx) => {
+        const gp = npc.profile.gymPosition || { x: -2 + idx * 1.4, z: -2.0 };
+        npc.char3d.root.position.set(gp.x, 0.04, gp.z);
+        npc.walkPath = [];
+        npc.waitTimer = 1.8 + idx * 1.2;
+      });
+
+      gym.resetBallToFloor();
+      gym.updateScoreboard(0, saveData.freeThrowBest || 0);
+
+      badgeTitleEl.textContent = `${SCHOOL_NAME}・たいいくかん`;
+      gentleTipEl.textContent = "広い体育館だよ！右のバスケットゴールや『🏀 フリースローであそぶ』をクリックしてシュートに挑戦しよう！";
+      controlsHintEl.innerHTML = `
+        <span>🏀 ゴール・ボール：フリースロー</span>
+        <span>🪑 観戦ベンチ：すわる</span>
+        <span>🚪 左のドア：校庭へもどる</span>
+      `;
+      awardStamp({ id: "visit_gym", icon: "🏀", label: "たいいくかんに入った" });
     } else {
       camera.position.set(0.6, 8.6, 11.8);
       controls.target.set(0, 1.0, -0.5);
       controls.minDistance = 5.5;
-      controls.maxDistance = 21.0;
+      controls.maxDistance = 22.0;
 
       const sp = customSpawn || { x: -2.3, z: -0.25 };
       player.root.position.set(sp.x, 0.04, sp.z);
-      player.root.rotation.y = sp.z < classroom.hallwayThresholdZ ? Math.PI * 0.5 : Math.PI * 0.2;
+      player.root.rotation.y = sp.z < classroom.hallwayThresholdZ ? (sp.x > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) : Math.PI * 0.2;
       wasInHallway = sp.z < classroom.hallwayThresholdZ;
+      if (wasInHallway) {
+        controls.target.set(0, 1.0, -2.2);
+      }
 
       npcs.forEach((npc, idx) => {
         const cp = npc.profile.position;
@@ -740,8 +932,11 @@ function setTimeOfDay(timeKey) {
   sunLight.position.set(...cfg.sunPos);
 
   classroom.updateClockForTime(timeKey);
+  corridor.updateClockForTime(timeKey);
   library.updateClockForTime(timeKey);
+  nurse.updateClockForTime(timeKey);
   schoolyard.updateClockForTime(timeKey);
+  gym.updateClockForTime(timeKey);
   timeSubtitleEl.textContent = cfg.label;
   if (currentArea === "classroom") {
     gentleTipEl.textContent = cfg.tip;
@@ -784,7 +979,7 @@ function canStandAt(x, z, options = {}) {
   }
   if (includeNpcBlock) {
     for (const npc of npcs) {
-      if (npc === ignoreNpc) continue;
+      if (!npc.isActive || npc === ignoreNpc) continue;
       const dx = x - npc.char3d.root.position.x;
       const dz = z - npc.char3d.root.position.z;
       if (Math.hypot(dx, dz) < 0.48) return false;
@@ -817,7 +1012,7 @@ function computeWalkPath(startX, startZ, goalX, goalZ, options = {}) {
     return [new THREE.Vector3(clampedGoalX, 0.04, clampedGoalZ)];
   }
 
-  const step = currentArea === "schoolyard" ? 0.34 : 0.22;
+  const step = currentArea === "schoolyard" ? 0.34 : currentArea === "corridor" ? 0.24 : 0.22;
   const minX = env.bounds.minX;
   const minZ = env.bounds.minZ;
   const cols = Math.floor((env.bounds.maxX - minX) / step) + 1;
@@ -1018,10 +1213,289 @@ function performWaterFlowers() {
 }
 
 function performGymShoot() {
+  switchArea("gym");
+}
+
+// ============================================================
+// 体育館 3Dフリースロー ミニゲーム（1セット5球・ベストスコア保存）
+// ============================================================
+const freethrowHudEl = document.getElementById("freethrow-hud");
+const ftShotsLabelEl = document.getElementById("ft-shots-label");
+const ftScoreLabelEl = document.getElementById("ft-score-label");
+const ftBestLabelEl = document.getElementById("ft-best-label");
+const ftStatusMsgEl = document.getElementById("ft-status-msg");
+const ftCursorEl = document.getElementById("ft-cursor");
+const ftPlayAreaEl = document.getElementById("ft-play-area");
+const ftResultAreaEl = document.getElementById("ft-result-area");
+const ftResultSummaryEl = document.getElementById("ft-result-summary");
+const btnFtShoot = document.getElementById("btn-ft-shoot");
+
+const ftState = {
+  active: false,
+  shooting: false,
+  finished: false,
+  shotIndex: 0,
+  totalShots: 5,
+  score: 0,
+  madeCount: 0,
+  swishCount: 0,
+  gaugePhase: 0,
+  gaugeValue: 0.5
+};
+
+function updateFreeThrowUI() {
+  const best = saveData.freeThrowBest || 0;
+  ftShotsLabelEl.textContent = `${Math.min(ftState.shotIndex + 1, ftState.totalShots)} / ${ftState.totalShots} 球目`;
+  ftScoreLabelEl.textContent = `スコア: ${ftState.score}点`;
+  ftBestLabelEl.textContent = `ベスト: ${best}点`;
+  gym.updateScoreboard(ftState.score, best);
+}
+
+function startFreeThrowGame() {
+  if (currentArea !== "gym" || isTransitioning) return;
+  closeDialogue();
+  closeAllModals();
+  if (isSitting) standUpFromSeat();
+  walkPath = [];
+  pendingAction = null;
+
+  ftState.active = true;
+  ftState.shooting = false;
+  ftState.finished = false;
+  ftState.shotIndex = 0;
+  ftState.score = 0;
+  ftState.madeCount = 0;
+  ftState.swishCount = 0;
+  ftState.gaugePhase = 0;
+  ftState.gaugeValue = 0.5;
+
+  // 主人公をフリースローラインへ配置してゴールを向く
+  player.root.position.set(gym.ftSpotPos.x, 0.04, gym.ftSpotPos.z);
+  player.root.rotation.y = Math.PI / 2;
+  gym.setBallReadyForShot();
+
+  // シュートがよく見える斜め後ろアングルへ移動
+  camera.position.set(-0.8, 4.4, 6.2);
+  controls.target.set(3.2, 1.85, 0);
+  controls.update();
+
+  ftPlayAreaEl.classList.remove("hidden");
+  ftResultAreaEl.classList.add("hidden");
+  btnFtShoot.disabled = false;
+  ftStatusMsgEl.textContent = "ゲージの真ん中（金色・緑色）を狙ってシュートしよう！";
+  updateFreeThrowUI();
+
+  freethrowHudEl.classList.remove("hidden");
+  nearbyPromptEl.classList.add("hidden");
+  if (bottomLeftHudEl) bottomLeftHudEl.classList.add("hidden");
+  sound.playTalk();
+}
+
+function shootFreeThrow() {
+  if (!ftState.active || ftState.shooting || ftState.finished) return;
+  ftState.shooting = true;
+  btnFtShoot.disabled = true;
+
+  const v = ftState.gaugeValue;
+  let quality = "short";
+  if (v >= 0.44 && v <= 0.56) {
+    quality = "perfect";
+  } else if (v >= 0.33 && v <= 0.67) {
+    quality = "good";
+  } else if (v > 0.67) {
+    quality = "long";
+  }
+
+  player.triggerHop();
   sound.playKick();
-  setTimeout(() => sound.playCorrect(), 240);
-  showToast("🏀 体育館でフリースロー練習！スパッとリングに入ったよ！");
-  awardStamp({ id: "gym_shoot", icon: "🏀", label: "体育館でシュート練習" });
+  ftStatusMsgEl.textContent = "シュート！！🏀";
+
+  gym.launchShot(
+    quality,
+    (resQuality) => {
+      if (resQuality === "perfect") {
+        ftState.score += 2;
+        ftState.madeCount += 1;
+        ftState.swishCount += 1;
+        sound.playSwish();
+        ftStatusMsgEl.textContent = "🌟 スウィッシュ！！パーフェクト +2点！";
+      } else if (resQuality === "good") {
+        ftState.score += 1;
+        ftState.madeCount += 1;
+        sound.playCorrect();
+        ftStatusMsgEl.textContent = "🏀 ナイスシュート！ +1点！";
+      } else if (resQuality === "short") {
+        sound.playRimClank();
+        ftStatusMsgEl.textContent = "😅 おしい！ほんの少し短かった！";
+      } else {
+        sound.playRimClank();
+        ftStatusMsgEl.textContent = "😅 おしい！ほんの少し強すぎた！";
+      }
+
+      if (ftState.score > (saveData.freeThrowBest || 0)) {
+        saveData.freeThrowBest = ftState.score;
+        writeSaveData(saveData);
+      }
+      updateFreeThrowUI();
+    },
+    () => {
+      if (!ftState.active) return;
+      ftState.shotIndex += 1;
+      ftState.shooting = false;
+
+      if (ftState.shotIndex >= ftState.totalShots) {
+        ftState.finished = true;
+        ftPlayAreaEl.classList.add("hidden");
+        ftResultAreaEl.classList.remove("hidden");
+        const best = saveData.freeThrowBest || 0;
+        ftResultSummaryEl.textContent = `🏀 終了！ ${ftState.totalShots}球中 ${ftState.madeCount}本成功（${ftState.score}点 / ベスト ${best}点）`;
+        awardStamp({ id: "gym_shoot", icon: "🏀", label: "体育館でフリースローに挑戦" });
+        if (ftState.score >= 5 || ftState.swishCount >= 2) {
+          awardStamp({ id: "freethrow_master", icon: "🏆", label: "フリースロー名人" });
+        }
+        sound.playStamp();
+      } else {
+        gym.setBallReadyForShot();
+        btnFtShoot.disabled = false;
+        updateFreeThrowUI();
+      }
+    }
+  );
+}
+
+function exitFreeThrowGame(restoreCamera = true) {
+  ftState.active = false;
+  ftState.shooting = false;
+  ftState.finished = false;
+  freethrowHudEl.classList.add("hidden");
+  if (bottomLeftHudEl) bottomLeftHudEl.classList.remove("hidden");
+  gym.resetBallToFloor();
+  if (restoreCamera && currentArea === "gym") {
+    camera.position.set(0.2, 9.2, 13.0);
+    controls.target.set(0.2, 1.1, -0.2);
+    controls.update();
+  }
+}
+
+btnFtShoot.addEventListener("click", shootFreeThrow);
+document.getElementById("btn-ft-retry").addEventListener("click", startFreeThrowGame);
+document.getElementById("btn-ft-done").addEventListener("click", () => exitFreeThrowGame(true));
+document.getElementById("btn-ft-exit").addEventListener("click", () => exitFreeThrowGame(true));
+
+// ============================================================
+// 保健室ギミック（視力検査ミニゲーム・身長計・手洗い・カーテン）
+// ============================================================
+const visionPlayViewEl = document.getElementById("vision-play-view");
+const visionDoneViewEl = document.getElementById("vision-done-view");
+const visionLevelBadgeEl = document.getElementById("vision-level-badge");
+const visionScoreBadgeEl = document.getElementById("vision-score-badge");
+const visionLandoltSvgEl = document.getElementById("vision-landolt-svg");
+const visionFeedbackEl = document.getElementById("vision-feedback");
+const visionDoneTitleEl = document.getElementById("vision-done-title");
+const visionDoneMsgEl = document.getElementById("vision-done-msg");
+
+const VISION_LEVELS = [
+  { label: "視力 0.5 相当", size: 96 },
+  { label: "視力 1.0 相当", size: 68 },
+  { label: "視力 1.5 相当", size: 46 },
+  { label: "視力 2.0 相当", size: 30 }
+];
+const VISION_DIRS = [
+  { dir: "right", deg: 0 },
+  { dir: "down", deg: 90 },
+  { dir: "left", deg: 180 },
+  { dir: "up", deg: 270 }
+];
+
+let visionStep = 0;
+let visionCorrect = 0;
+let visionAnswerDir = "right";
+let visionLocked = false;
+
+function openVisionModal() {
+  closeDialogue();
+  sound.playTalk();
+  visionStep = 0;
+  visionCorrect = 0;
+  visionLocked = false;
+  visionPlayViewEl.classList.remove("hidden");
+  visionDoneViewEl.classList.add("hidden");
+  visionModalEl.classList.remove("hidden");
+  renderVisionStep();
+}
+
+function renderVisionStep() {
+  const lv = VISION_LEVELS[visionStep];
+  const pick = VISION_DIRS[Math.floor(Math.random() * VISION_DIRS.length)];
+  visionAnswerDir = pick.dir;
+  visionLevelBadgeEl.textContent = `ステップ ${visionStep + 1} / ${VISION_LEVELS.length}（${lv.label}）`;
+  visionScoreBadgeEl.textContent = `せいかい：${visionCorrect}`;
+  visionLandoltSvgEl.style.width = `${lv.size}px`;
+  visionLandoltSvgEl.style.height = `${lv.size}px`;
+  visionLandoltSvgEl.style.transform = `rotate(${pick.deg}deg)`;
+  visionFeedbackEl.textContent = "";
+  visionLocked = false;
+}
+
+document.querySelectorAll(".vision-dir-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (visionLocked) return;
+    visionLocked = true;
+    const chosen = btn.dataset.dir;
+    if (chosen === visionAnswerDir) {
+      visionCorrect += 1;
+      sound.playCorrect();
+      visionFeedbackEl.textContent = "🌸 せいかい！よく見えてるね！";
+    } else {
+      sound.playGentleHint();
+      visionFeedbackEl.textContent = "💡 おしい！つぎのマークを見てみよう";
+    }
+    visionScoreBadgeEl.textContent = `せいかい：${visionCorrect}`;
+
+    setTimeout(() => {
+      visionStep += 1;
+      if (visionStep >= VISION_LEVELS.length) {
+        visionPlayViewEl.classList.add("hidden");
+        visionDoneViewEl.classList.remove("hidden");
+        const rank =
+          visionCorrect === 4
+            ? "視力 2.0 相当！パーフェクト！✨"
+            : visionCorrect >= 3
+            ? "視力 1.5 相当！すごくよく見えてるよ！"
+            : "視力 1.0 相当！おつかれさま！";
+        visionDoneTitleEl.textContent = rank;
+        visionDoneMsgEl.textContent = `さとう先生：「4問中 ${visionCorrect}問せいかいだったよ！目を大切にしながら学校生活を楽しんでね。」`;
+        awardStamp({ id: "nurse_vision", icon: "👁️", label: "保健室で視力検査した" });
+        sound.playStamp();
+      } else {
+        renderVisionStep();
+      }
+    }, 650);
+  });
+});
+
+document.getElementById("btn-vision-close").addEventListener("click", () => visionModalEl.classList.add("hidden"));
+document.getElementById("btn-vision-ok").addEventListener("click", () => visionModalEl.classList.add("hidden"));
+document.getElementById("btn-vision-retry").addEventListener("click", openVisionModal);
+
+function performHeightMeasure() {
+  nurse.triggerHeightMeasure();
+  sound.playCorrect();
+  const cm = (158 + Math.random() * 14).toFixed(1);
+  showToast(`📏 身長をはかったよ！きょうの記録は ${cm} cm（ちょっと伸びたかも！）`);
+  awardStamp({ id: "nurse_height", icon: "📏", label: "保健室で身長をはかった" });
+}
+
+function performWashHands() {
+  sound.playWater();
+  showToast("🫧 石けんで手をきれいに洗ったよ！さっぱり気持ちいい！");
+  awardStamp({ id: "nurse_wash", icon: "🫧", label: "保健室で手を洗った" });
+}
+
+function performToggleNurseCurtain() {
+  const closed = nurse.toggleCurtain();
+  sound.playDoorSlide(!closed);
+  showToast(closed ? "🪟 ベッドの仕切りカーテンをシャーッと閉めたよ" : "🪟 ベッドの仕切りカーテンを開けたよ");
 }
 
 function handleGoalScored() {
@@ -1527,7 +2001,7 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
 });
 
 renderer.domElement.addEventListener("pointerup", (e) => {
-  if (isAnyModalOpen() || isTransitioning) return;
+  if (isAnyModalOpen() || isTransitioning || ftState.active) return;
   const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
   if (dist > 8) return;
 
@@ -1557,15 +2031,40 @@ renderer.domElement.addEventListener("pointerup", (e) => {
     return;
   }
 
-  // 廊下右端から図書室へ！
+  // 1くみ廊下右端から各部屋のろうかへ！
+  if (ud.interactType === "goCorridor") {
+    switchArea("corridor", { x: -6.35, z: 0.45 });
+    return;
+  }
+
+  // 校舎ろうか左端から1くみ廊下へもどる！
+  if (ud.interactType === "goClassroomFromCorridor") {
+    switchArea("classroom", { x: 2.95, z: -4.45 });
+    return;
+  }
+
+  // 校舎ろうかから図書室へ！
   if (ud.interactType === "goLibrary") {
     switchArea("library");
     return;
   }
 
-  // 図書室から1くみの廊下右端へ戻る！
+  // 校舎ろうかから保健室へ！
+  if (ud.interactType === "goNurse") {
+    switchArea("nurse");
+    return;
+  }
+
+  // これから追加予定の5部屋（職員室・校長室・音楽室・アクティブラーニングラボ・美術室）の入口
+  if (ud.interactType === "futureRoom" && ud.room) {
+    sound.playTalk();
+    showToast(`${ud.room.icon} ${ud.room.name}：${ud.room.desc}`);
+    return;
+  }
+
+  // 図書室から校舎ろうか（図書室の前）へ戻る！
   if (ud.interactType === "goClassroomFromLibrary") {
-    switchArea("classroom", { x: 3.0, z: -4.45 });
+    switchArea("corridor", { x: -6.45, z: -0.45 });
     return;
   }
 
@@ -1612,13 +2111,100 @@ renderer.domElement.addEventListener("pointerup", (e) => {
 
   // 校庭の昇降口から1くみの廊下へ戻る！
   if (ud.interactType === "goClassroom") {
-    switchArea("classroom", { x: -3.0, z: -4.45 });
+    switchArea("classroom", { x: -2.95, z: -4.45 });
     return;
   }
 
-  // 体育館
+  // 保健室から校舎ろうか（保健室ドアの前）へもどる
+  if (ud.interactType === "goClassroomFromNurse") {
+    switchArea("corridor", { x: -4.3, z: -0.45 });
+    return;
+  }
+
+  // 保健室の視力検査表・身長計・手洗い・カーテン
+  if (ud.interactType === "visionTest") {
+    openVisionModal();
+    return;
+  }
+  if (ud.interactType === "heightScale") {
+    performHeightMeasure();
+    return;
+  }
+  if (ud.interactType === "nurseSink") {
+    performWashHands();
+    return;
+  }
+  if (ud.interactType === "nurseCurtain") {
+    performToggleNurseCurtain();
+    return;
+  }
+  if (ud.interactType === "nurseStool" || ud.interactType === "nurseBed") {
+    if (isSitting) {
+      standUpFromSeat();
+      return;
+    }
+    const isBed = ud.interactType === "nurseBed";
+    const seat = isBed ? nurse.bedSeat : nurse.stoolSeat;
+    const msg = isBed
+      ? "🛏️ ミント色のベッドに腰かけてひと休み！（歩くか Space で立てます）"
+      : "🪑 クリーム色の丸スツールにすわったよ！（歩くか Space で立てます）";
+    const stamp = isBed
+      ? { id: "nurse_bed_rest", icon: "🛏️", label: "保健室のベッドでひと休み" }
+      : null;
+    if (player.root.position.distanceTo(seat.approachPos) <= 1.6) {
+      sitAt(seat, msg, stamp);
+    } else {
+      const path = computeWalkPath(player.root.position.x, player.root.position.z, seat.approachPos.x, seat.approachPos.z, { ignorePlayer: true });
+      if (path && path.length > 0) {
+        walkPath = path;
+        pendingAction = { type: ud.interactType };
+        showWalkMarker(seat.approachPos.x, seat.approachPos.z);
+        sound.playTap();
+      } else {
+        sitAt(seat, msg, stamp);
+      }
+    }
+    return;
+  }
+
+  // 体育館（校庭から入る）
   if (ud.interactType === "gym") {
     performGymShoot();
+    return;
+  }
+
+  // 体育館から桜の校庭へ戻る
+  if (ud.interactType === "goSchoolyardFromGym") {
+    switchArea("schoolyard", { x: 6.3, z: 1.15 });
+    return;
+  }
+
+  // 体育館のフリースロー開始
+  if (ud.interactType === "startFreeThrow") {
+    startFreeThrowGame();
+    return;
+  }
+
+  // 体育館の観戦ベンチに座る
+  if (ud.interactType === "gymBench") {
+    if (isSitting) {
+      standUpFromSeat();
+      return;
+    }
+    const ap = gym.gymSeat.approachPos;
+    if (player.root.position.distanceTo(ap) <= 1.6) {
+      sitAt(gym.gymSeat, "🪑 体育館の観戦ベンチにすわったよ！（歩くか Space で立てます）");
+    } else {
+      const path = computeWalkPath(player.root.position.x, player.root.position.z, ap.x, ap.z, { ignorePlayer: true });
+      if (path && path.length > 0) {
+        walkPath = path;
+        pendingAction = { type: "gymBench" };
+        showWalkMarker(ap.x, ap.z);
+        sound.playTap();
+      } else {
+        sitAt(gym.gymSeat, "🪑 体育館の観戦ベンチにすわったよ！");
+      }
+    }
     return;
   }
 
@@ -1812,11 +2398,27 @@ function showWalkMarker(x, z) {
 window.addEventListener("keydown", (e) => {
   if (document.activeElement && document.activeElement.tagName === "INPUT") return;
   if (e.code === "Escape") {
+    if (ftState.active) {
+      exitFreeThrowGame(true);
+      return;
+    }
     closeAllModals();
     closeDialogue();
     return;
   }
   if (isAnyModalOpen() || isTransitioning) return;
+
+  if (ftState.active) {
+    if (e.code === "Space" || e.code === "Enter") {
+      e.preventDefault();
+      if (ftState.finished) {
+        startFreeThrowGame();
+      } else {
+        shootFreeThrow();
+      }
+    }
+    return;
+  }
 
   if (e.code === "Space" || e.code === "Enter") {
     if (activeDialogueNpc) {
@@ -1856,12 +2458,21 @@ function executeNearbyAction(action) {
     });
   } else if (action.type === "goSchoolyard") {
     switchArea("schoolyard");
+  } else if (action.type === "goCorridor") {
+    switchArea("corridor", { x: -6.35, z: 0.45 });
+  } else if (action.type === "goClassroomFromCorridor") {
+    switchArea("classroom", { x: 2.95, z: -4.45 });
   } else if (action.type === "goLibrary") {
     switchArea("library");
+  } else if (action.type === "goNurse") {
+    switchArea("nurse");
+  } else if (action.type === "futureRoom" && action.room) {
+    sound.playTalk();
+    showToast(`${action.room.icon} ${action.room.name}：${action.room.desc}`);
   } else if (action.type === "goClassroomFromLibrary") {
-    switchArea("classroom", { x: 3.0, z: -4.45 });
+    switchArea("corridor", { x: -6.45, z: -0.45 });
   } else if (action.type === "goClassroom") {
-    switchArea("classroom", { x: -3.0, z: -4.45 });
+    switchArea("classroom", { x: -2.95, z: -4.45 });
   } else if (action.type === "bookshelf") {
     openBookshelfModal(action.id);
   } else if (action.type === "libraryCounter") {
@@ -1880,8 +2491,30 @@ function executeNearbyAction(action) {
     });
   } else if (action.type === "flowerBed") {
     performWaterFlowers();
+  } else if (action.type === "goClassroomFromNurse") {
+    switchArea("corridor", { x: -4.3, z: -0.45 });
+  } else if (action.type === "visionTest") {
+    openVisionModal();
+  } else if (action.type === "heightScale") {
+    performHeightMeasure();
+  } else if (action.type === "nurseSink") {
+    performWashHands();
+  } else if (action.type === "nurseStool") {
+    sitAt(nurse.stoolSeat, "🪑 クリーム色の丸スツールにすわったよ！（歩くか Space で立てます）");
+  } else if (action.type === "nurseBed") {
+    sitAt(nurse.bedSeat, "🛏️ ミント色のベッドに腰かけてひと休み！（歩くか Space で立てます）", {
+      id: "nurse_bed_rest",
+      icon: "🛏️",
+      label: "保健室のベッドでひと休み"
+    });
   } else if (action.type === "gym") {
     performGymShoot();
+  } else if (action.type === "goSchoolyardFromGym") {
+    switchArea("schoolyard", { x: 6.3, z: 1.15 });
+  } else if (action.type === "startFreeThrow") {
+    startFreeThrowGame();
+  } else if (action.type === "gymBench") {
+    sitAt(gym.gymSeat, "🪑 体育館の観戦ベンチにすわったよ！（歩くか Space で立てます）");
   } else if (action.type === "soccerBall") {
     sound.playKick();
     schoolyard.kickBall(player.root.position.x, player.root.position.z, 6.2);
@@ -1926,8 +2559,14 @@ function openDialogue(npc) {
   const lines =
     currentArea === "schoolyard" && npc.profile.yardDialogues
       ? npc.profile.yardDialogues
+      : currentArea === "corridor" && npc.profile.corridorDialogues
+      ? npc.profile.corridorDialogues
       : currentArea === "library" && npc.profile.libraryDialogues
       ? npc.profile.libraryDialogues
+      : currentArea === "nurse" && npc.profile.nurseDialogues
+      ? npc.profile.nurseDialogues
+      : currentArea === "gym" && npc.profile.gymDialogues
+      ? npc.profile.gymDialogues
       : npc.profile.dialogues[currentTime] || npc.profile.dialogues.morning;
   const line = lines[npc.dialogueIndex % lines.length];
   npc.dialogueIndex = (npc.dialogueIndex + 1) % lines.length;
@@ -2252,6 +2891,7 @@ function isAnyModalOpen() {
     !boardModalEl.classList.contains("hidden") ||
     !bookModalEl.classList.contains("hidden") ||
     !customizeModalEl.classList.contains("hidden") ||
+    !visionModalEl.classList.contains("hidden") ||
     !helpModalEl.classList.contains("hidden")
   );
 }
@@ -2262,6 +2902,7 @@ function closeAllModals() {
   boardModalEl.classList.add("hidden");
   bookModalEl.classList.add("hidden");
   customizeModalEl.classList.add("hidden");
+  visionModalEl.classList.add("hidden");
   helpModalEl.classList.add("hidden");
 }
 
@@ -2270,6 +2911,7 @@ function closeAllModals() {
 // ============================================================
 function updateNpcsAI(dt, elapsed) {
   for (const npc of npcs) {
+    if (!npc.isActive) continue;
     const pos = npc.char3d.root.position;
     const isTalking = activeDialogueNpc === npc;
 
@@ -2328,8 +2970,14 @@ function updateNpcsAI(dt, elapsed) {
         const spots =
           currentArea === "schoolyard"
             ? npc.profile.yardWanderSpots || [npc.profile.yardPosition]
+            : currentArea === "corridor"
+            ? npc.profile.corridorWanderSpots || [npc.profile.corridorPosition]
             : currentArea === "library"
             ? npc.profile.libraryWanderSpots || [npc.profile.libraryPosition]
+            : currentArea === "nurse"
+            ? npc.profile.nurseWanderSpots || [npc.profile.nursePosition]
+            : currentArea === "gym"
+            ? npc.profile.gymWanderSpots || [npc.profile.gymPosition]
             : npc.profile.wanderSpots || [npc.profile.position];
         const spot = spots[Math.floor(Math.random() * spots.length)];
         const gx = spot.x + (Math.random() - 0.5) * 0.5;
@@ -2373,8 +3021,12 @@ function projectToScreen(worldPos, el, visible) {
 }
 
 function updateLabels() {
-  const show = !isAnyModalOpen() && !isTransitioning;
+  const show = !isAnyModalOpen() && !isTransitioning && !ftState.active;
   npcs.forEach((npc) => {
+    if (!npc.isActive) {
+      npc.labelEl.style.opacity = "0";
+      return;
+    }
     const p = npc.char3d.root.position.clone();
     p.y += npc.char3d.labelAnchorHeight;
     projectToScreen(p, npc.labelEl, show);
@@ -2383,13 +3035,29 @@ function updateLabels() {
   if (classroom.mySeat) {
     projectToScreen(classroom.mySeat.labelPos, mySeatLabelEl, show && currentArea === "classroom" && !isSitting);
   }
+
   projectToScreen(new THREE.Vector3(-0.3, 2.3, -1.2), entranceLabelEl, show && currentArea === "schoolyard");
   projectToScreen(new THREE.Vector3(6.65, 3.6, -0.5), gymLabelEl, show && currentArea === "schoolyard");
+  projectToScreen(new THREE.Vector3(-4.45, 2.35, 2.35), gymExitLabelEl, show && currentArea === "gym");
+  projectToScreen(new THREE.Vector3(4.65, 3.9, 0), gymShootLabelEl, show && currentArea === "gym");
   projectToScreen(new THREE.Vector3(-4.2, 2.15, -4.45), hallYardLabelEl, show && currentArea === "classroom");
   projectToScreen(new THREE.Vector3(4.2, 2.15, -4.45), hallLibLabelEl, show && currentArea === "classroom");
+  projectToScreen(
+    new THREE.Vector3(-corridor.corrHalfW + 0.7, 2.35, 0.2),
+    corridorBackLabelEl,
+    show && currentArea === "corridor"
+  );
+  corridorRoomLabels.forEach(({ room, el, idx }) => {
+    const labelY = idx % 2 === 0 ? 3.25 : 3.85;
+    projectToScreen(new THREE.Vector3(room.x, labelY, corridor.backZ + 0.1), el, show && currentArea === "corridor");
+  });
   projectToScreen(new THREE.Vector3(-4.5, 2.35, 1.75), libExitLabelEl, show && currentArea === "library");
   projectToScreen(new THREE.Vector3(-4.15, 1.75, -1.25), libCounterLabelEl, show && currentArea === "library");
   projectToScreen(library.sofaSeat.labelPos, libSofaLabelEl, show && currentArea === "library" && !isSitting);
+  projectToScreen(new THREE.Vector3(-2.2, 2.55, -3.2), nurseExitLabelEl, show && currentArea === "nurse");
+  projectToScreen(new THREE.Vector3(3.65, 2.75, -3.15), nurseVisionLabelEl, show && currentArea === "nurse");
+  projectToScreen(new THREE.Vector3(0.75, 2.25, -2.95), nurseScaleLabelEl, show && currentArea === "nurse");
+  projectToScreen(nurse.bedSeat.labelPos, nurseBedLabelEl, show && currentArea === "nurse" && !isSitting);
 }
 
 function detectNearbyAction() {
@@ -2404,6 +3072,7 @@ function detectNearbyAction() {
     currentArea === "classroom" && player.root.position.z < classroom.hallwayThresholdZ;
 
   for (const npc of npcs) {
+    if (!npc.isActive) continue;
     if (currentArea === "classroom") {
       const npcInHallway = npc.char3d.root.position.z < classroom.hallwayThresholdZ;
       if (playerInHallway !== npcInHallway) continue;
@@ -2470,8 +3139,16 @@ function detectNearbyAction() {
         best = { type: "myDesk", icon: "🪑", label: prop.label };
       } else if (prop.type === "goSchoolyard") {
         best = { type: "goSchoolyard", icon: "🌸", label: prop.label };
+      } else if (prop.type === "goCorridor") {
+        best = { type: "goCorridor", icon: "🚶", label: prop.label };
+      } else if (prop.type === "goClassroomFromCorridor") {
+        best = { type: "goClassroomFromCorridor", icon: "🏫", label: prop.label };
       } else if (prop.type === "goLibrary") {
         best = { type: "goLibrary", icon: "📚", label: prop.label };
+      } else if (prop.type === "goNurse") {
+        best = { type: "goNurse", icon: "🩹", label: prop.label };
+      } else if (prop.type === "futureRoom") {
+        best = { type: "futureRoom", room: prop.room, icon: prop.room.icon, label: prop.label };
       } else if (prop.type === "goClassroomFromLibrary") {
         best = { type: "goClassroomFromLibrary", icon: "🚪", label: prop.label };
       } else if (prop.type === "goClassroom") {
@@ -2488,8 +3165,26 @@ function detectNearbyAction() {
         best = { type: "flowerBed", icon: "🌷", label: prop.label };
       } else if (prop.type === "yardBench") {
         best = { type: "yardBench", icon: "🪑", label: prop.label };
+      } else if (prop.type === "goClassroomFromNurse") {
+        best = { type: "goClassroomFromNurse", icon: "🚪", label: prop.label };
+      } else if (prop.type === "visionTest") {
+        best = { type: "visionTest", icon: "👁️", label: prop.label };
+      } else if (prop.type === "heightScale") {
+        best = { type: "heightScale", icon: "📏", label: prop.label };
+      } else if (prop.type === "nurseSink") {
+        best = { type: "nurseSink", icon: "🫧", label: prop.label };
+      } else if (prop.type === "nurseStool") {
+        best = { type: "nurseStool", icon: "🪑", label: prop.label };
+      } else if (prop.type === "nurseBed") {
+        best = { type: "nurseBed", icon: "🛏️", label: prop.label };
       } else if (prop.type === "gym") {
         best = { type: "gym", icon: "🏀", label: prop.label };
+      } else if (prop.type === "goSchoolyardFromGym") {
+        best = { type: "goSchoolyardFromGym", icon: "🌸", label: prop.label };
+      } else if (prop.type === "startFreeThrow") {
+        best = { type: "startFreeThrow", icon: "🏀", label: prop.label };
+      } else if (prop.type === "gymBench") {
+        best = { type: "gymBench", icon: "🪑", label: prop.label };
       } else if (prop.type === "hallSign") {
         best = { type: "hallSign", data: prop.data, icon: "🗺️", label: prop.label };
       }
@@ -2507,7 +3202,7 @@ function animate() {
   let isMoving = false;
   const speed = currentArea === "schoolyard" ? 3.5 : 2.85;
 
-  if (!isAnyModalOpen() && !activeDialogueNpc && !isTransitioning) {
+  if (!isAnyModalOpen() && !activeDialogueNpc && !isTransitioning && !ftState.active) {
     let moveX = 0;
     let moveZ = 0;
     if (keysPressed.has("KeyW") || keysPressed.has("ArrowUp")) moveZ -= 1;
@@ -2595,12 +3290,13 @@ function animate() {
       }
     }
     const desiredTargetZ = inHallway ? -2.2 : -0.4;
-    controls.target.z = THREE.MathUtils.lerp(controls.target.z, desiredTargetZ, dt * 2.2);
+    controls.target.z = THREE.MathUtils.lerp(controls.target.z, desiredTargetZ, dt * 2.4);
+    controls.target.x = THREE.MathUtils.lerp(controls.target.x, 0, dt * 2.4);
 
-    // 廊下の右端・左端に歩いて入ったら自動で図書室／校庭へ移動！
+    // 1くみ廊下の両端ポータル（左：校庭、右：各部屋のろうか）に歩いて入ったら自動で移動！
     if (inHallway && portalCooldown <= 0 && !isTransitioning && !isAnyModalOpen()) {
       if (player.root.position.x > 3.75) {
-        switchArea("library");
+        switchArea("corridor", { x: -6.35, z: 0.45 });
       } else if (player.root.position.x < -3.75) {
         switchArea("schoolyard");
       }
@@ -2616,8 +3312,26 @@ function animate() {
       posAttr.setY(i, y);
     }
     posAttr.needsUpdate = true;
+  } else if (currentArea === "corridor") {
+    // 校舎廊下：プレイヤーの横移動に合わせてカメラがなめらかに追従
+    const desiredX = THREE.MathUtils.clamp(player.root.position.x * 0.68, -4.4, 4.4);
+    controls.target.x = THREE.MathUtils.lerp(controls.target.x, desiredX, dt * 2.4);
+
+    if (portalCooldown <= 0 && !isTransitioning && !isAnyModalOpen()) {
+      const px = player.root.position.x;
+      const pz = player.root.position.z;
+      if (px < -7.05) {
+        switchArea("classroom", { x: 2.95, z: -4.45 });
+      } else if (Math.abs(px - -6.45) < 0.72 && pz < corridor.backZ + 0.85) {
+        switchArea("library");
+      } else if (Math.abs(px - -4.3) < 0.72 && pz < corridor.backZ + 0.85) {
+        switchArea("nurse");
+      }
+    }
+
+    corridor.update(dt, elapsed);
   } else if (currentArea === "library") {
-    // 図書室の左ドアマットに歩いて乗ったら自動で廊下へ戻る
+    // 図書室の左ドアマットに歩いて乗ったら自動で校舎廊下へ戻る
     if (
       portalCooldown <= 0 &&
       !isTransitioning &&
@@ -2626,7 +3340,7 @@ function animate() {
       player.root.position.x < -3.9 &&
       Math.abs(player.root.position.z - 1.75) < 0.85
     ) {
-      switchArea("classroom", { x: 3.0, z: -4.45 });
+      switchArea("corridor", { x: -6.45, z: -0.45 });
     }
 
     const posAttr = library.dustParticles.geometry.attributes.position;
@@ -2636,24 +3350,57 @@ function animate() {
       posAttr.setY(i, y);
     }
     posAttr.needsUpdate = true;
-  } else {
-    // 校庭の昇降口に歩いて入ったら自動で廊下へ戻る
+  } else if (currentArea === "nurse") {
+    // 保健室の引き戸マットに歩いて乗ったら自動で校舎廊下（保健室前）へ戻る
     if (
       portalCooldown <= 0 &&
       !isTransitioning &&
       !isAnyModalOpen() &&
       !isSitting &&
-      Math.abs(player.root.position.x - -0.3) < 0.9 &&
-      player.root.position.z < -0.78
+      Math.abs(player.root.position.x - -2.2) < 0.9 &&
+      player.root.position.z < -2.65
     ) {
-      switchArea("classroom", { x: -3.0, z: -4.45 });
+      switchArea("corridor", { x: -4.3, z: -0.45 });
+    }
+    nurse.update(dt, elapsed);
+  } else if (currentArea === "gym") {
+    // 体育館の出口マットに歩いて乗ったら自動で桜の校庭へ戻る
+    if (
+      portalCooldown <= 0 &&
+      !isTransitioning &&
+      !isAnyModalOpen() &&
+      !ftState.active &&
+      !isSitting &&
+      player.root.position.x < -4.75 &&
+      Math.abs(player.root.position.z - 2.35) < 0.95
+    ) {
+      switchArea("schoolyard", { x: 6.3, z: 1.15 });
+    }
+
+    // フリースローのタイミングゲージ更新
+    if (ftState.active && !ftState.shooting && !ftState.finished) {
+      const gaugeSpeed = 2.15 + ftState.shotIndex * 0.22;
+      ftState.gaugePhase += dt * gaugeSpeed;
+      ftState.gaugeValue = (Math.sin(ftState.gaugePhase) + 1) * 0.5;
+      ftCursorEl.style.left = `${(ftState.gaugeValue * 100).toFixed(1)}%`;
+    }
+
+    gym.update(dt, elapsed);
+  } else {
+    // 校庭の昇降口・体育館入口に歩いて入ったら自動でエリア移動
+    if (portalCooldown <= 0 && !isTransitioning && !isAnyModalOpen() && !isSitting) {
+      if (Math.abs(player.root.position.x - -0.3) < 0.9 && player.root.position.z < -0.78) {
+        switchArea("classroom", { x: -2.95, z: -4.45 });
+      } else if (Math.abs(player.root.position.x - 6.65) < 1.1 && player.root.position.z < 0.45) {
+        switchArea("gym");
+      }
     }
 
     schoolyard.update(dt, elapsed, isSitting ? null : player.root.position, handleGoalScored);
   }
 
   nearbyAction = detectNearbyAction();
-  if (nearbyAction && !activeDialogueNpc && !isAnyModalOpen() && !isTransitioning) {
+  if (nearbyAction && !activeDialogueNpc && !isAnyModalOpen() && !isTransitioning && !ftState.active) {
     interactIconEl.textContent = nearbyAction.icon;
     interactLabelEl.textContent = nearbyAction.label;
     nearbyPromptEl.classList.remove("hidden");

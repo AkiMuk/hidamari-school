@@ -592,7 +592,7 @@ export function buildLibraryDiorama() {
   interactiveProps.push({
     type: "goClassroomFromLibrary",
     id: "lib_exit",
-    label: "1くみの廊下へもどる",
+    label: "校舎のろうかへもどる",
     position: new THREE.Vector3(-roomW / 2 + 0.65, 0, 1.75)
   });
 

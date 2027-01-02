@@ -530,12 +530,12 @@ export function buildClassroomDiorama() {
   const doors = [];
   const interactiveProps = [];
 
-  const roomW = 9.6; // X: -4.8 ~ 4.8
-  const roomD = 6.6; // Z: -3.3 ~ 3.3
+  const roomW = 9.6;    // 教室 X: -4.8 ~ +4.8
+  const roomD = 6.6;    // 教室 Z: -3.3 ~ +3.3
   const hallwayD = 2.3; // 廊下 Z: -3.3 ~ -5.6
   const wallH = 3.5;
 
-  // ---- 1. ジオラマ木製台座（床の上面 y=0.04 より確実に下に配置してZ-fightingを防止）----
+  // ---- 1. ジオラマ木製台座（元のスッキリした四角い箱庭、床 y=0.04 より確実に下）----
   const totalZ = roomD + hallwayD;
   const centerZ = (3.3 + (-3.3 - hallwayD)) / 2;
 
@@ -552,7 +552,6 @@ export function buildClassroomDiorama() {
     new THREE.BoxGeometry(roomW + 0.72, 0.1, totalZ + 0.82),
     mat(0xd7a872, 0.78)
   );
-  // 上面を y = 0.015 にして、床（上面 y = 0.04）との重なりを完全解消
   baseRim.position.set(0, -0.035, centerZ);
   baseRim.receiveShadow = true;
   root.add(baseRim);
@@ -795,7 +794,7 @@ export function buildClassroomDiorama() {
     });
   });
 
-  // ---- 5. 廊下の奥壁・明るい窓・外の桜・案内プレート ----
+  // ---- 5. 廊下の奥壁・明るい窓・外の桜・左右の移動ポータル（左：校庭、右：別の廊下へ）----
   const hallBackZ = -roomD / 2 - hallwayD; // z = -5.6
   const hallwayWindowBack = new THREE.Mesh(
     new THREE.BoxGeometry(roomW + 0.3, 1.15, 0.16),
@@ -817,14 +816,12 @@ export function buildClassroomDiorama() {
   hallCap.position.set(0, wallH + 0.06, hallBackZ - 0.06);
   root.add(hallCap);
 
-  // 窓の間の柱
   [-4.75, -1.65, 1.65, 4.75].forEach((px) => {
     const p = new THREE.Mesh(new THREE.BoxGeometry(0.28, wallH, 0.18), plasterMat);
     p.position.set(px, wallH / 2, hallBackZ - 0.06);
     root.add(p);
   });
 
-  // 窓の桟と透明ガラス（外の桜が見える！）
   const hallGlassMat = new THREE.MeshStandardMaterial({
     color: 0xf7fbff,
     transparent: true,
@@ -858,26 +855,20 @@ export function buildClassroomDiorama() {
   sakuraRight.scale.setScalar(1.0);
   root.add(sakuraRight);
 
-  // 廊下左端：桜の校庭・体育館への移動ポータル！
+  // 廊下左端：桜の校庭・体育館への移動ポータル
   const leftSignMat = new THREE.MeshStandardMaterial({
-    map: createSignTexture("← 桜の校庭・体育館へ", "クリック / Space で外へ出る！", "#fff0f4"),
+    map: createSignTexture("← 桜の校庭・体育館へ", "歩いて出る / クリック！", "#fff0f4"),
     roughness: 0.78
   });
   const leftSign = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 1.38), [
     leftSignMat, trimMat, trimMat, trimMat, trimMat, trimMat
   ]);
   leftSign.position.set(-roomW / 2 + 0.05, 1.85, -4.45);
-  leftSign.userData = {
-    interactType: "goSchoolyard"
-  };
+  leftSign.userData = { interactType: "goSchoolyard" };
   root.add(leftSign);
   clickableObjects.push(leftSign);
 
-  // 廊下左端の床に「校庭へ」の桜ピンクマット＋大きめクリック判定
-  const exitMat = new THREE.Mesh(
-    new THREE.BoxGeometry(1.15, 0.024, 1.55),
-    mat(0xf5c4d1, 0.85)
-  );
+  const exitMat = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.024, 1.55), mat(0xf5c4d1, 0.85));
   exitMat.position.set(-roomW / 2 + 0.65, 0.054, -4.45);
   exitMat.userData = { interactType: "goSchoolyard" };
   root.add(exitMat);
@@ -899,41 +890,38 @@ export function buildClassroomDiorama() {
     position: new THREE.Vector3(-roomW / 2 + 0.75, 0, -4.45)
   });
 
-  // 廊下右端：図書室への移動ポータル！
+  // 廊下右端：各部屋につながる「校舎の廊下」への移動ポータル！
   const rightSignMat = new THREE.MeshStandardMaterial({
-    map: createSignTexture("としょしつへ →", "歩いて入る / クリック！", "#eef8f2"),
+    map: createSignTexture("各部屋のろうかへ →", "図書室・保健室・特別教室", "#eef8f2"),
     roughness: 0.78
   });
   const rightSign = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 1.38), [
     trimMat, rightSignMat, trimMat, trimMat, trimMat, trimMat
   ]);
   rightSign.position.set(roomW / 2 - 0.05, 1.85, -4.45);
-  rightSign.userData = { interactType: "goLibrary" };
+  rightSign.userData = { interactType: "goCorridor" };
   root.add(rightSign);
   clickableObjects.push(rightSign);
 
-  const libMat = new THREE.Mesh(
-    new THREE.BoxGeometry(1.15, 0.024, 1.55),
-    mat(0xaad9be, 0.85)
-  );
-  libMat.position.set(roomW / 2 - 0.65, 0.054, -4.45);
-  libMat.userData = { interactType: "goLibrary" };
-  root.add(libMat);
-  clickableObjects.push(libMat);
+  const corridorMat = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.024, 1.55), mat(0xaad9be, 0.85));
+  corridorMat.position.set(roomW / 2 - 0.65, 0.054, -4.45);
+  corridorMat.userData = { interactType: "goCorridor" };
+  root.add(corridorMat);
+  clickableObjects.push(corridorMat);
 
-  const libPortalHit = new THREE.Mesh(
+  const corridorPortalHit = new THREE.Mesh(
     new THREE.BoxGeometry(1.2, 2.3, 1.7),
     new THREE.MeshBasicMaterial({ visible: false })
   );
-  libPortalHit.position.set(roomW / 2 - 0.6, 1.15, -4.45);
-  libPortalHit.userData = { interactType: "goLibrary" };
-  root.add(libPortalHit);
-  clickableObjects.push(libPortalHit);
+  corridorPortalHit.position.set(roomW / 2 - 0.6, 1.15, -4.45);
+  corridorPortalHit.userData = { interactType: "goCorridor" };
+  root.add(corridorPortalHit);
+  clickableObjects.push(corridorPortalHit);
 
   interactiveProps.push({
-    type: "goLibrary",
-    id: "portal_library",
-    label: "としょしつに入る",
+    type: "goCorridor",
+    id: "portal_corridor",
+    label: "各部屋のろうかへ進む",
     position: new THREE.Vector3(roomW / 2 - 0.75, 0, -4.45)
   });
 
@@ -1390,7 +1378,7 @@ export function buildClassroomDiorama() {
     mySeat,
     dustParticles,
     walkMarker,
-    // 教室（Z: +2.95）〜 廊下（Z: -5.25）まで自由に歩ける境界！
+    // 元のスッキリした教室＋廊下の境界（X: -4.45~+4.45, Z: -5.25~+2.95）
     bounds: { minX: -4.45, maxX: 4.45, minZ: -5.25, maxZ: 2.95 },
     hallwayThresholdZ: backZ,
     getActiveColliders,
